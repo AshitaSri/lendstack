@@ -1,0 +1,40 @@
+[project]
+name = "lendstack"
+version = "0.1.0"
+description = "Simulated lending company: data platform, privacy layer and AI layer (synthetic data only)."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+# This is an application repo, not a library we publish to PyPI,
+# so uv only installs its dependencies and does not build/install the project itself.
+package = false
+
+# ---------- ruff: linter + formatter ----------
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+  "E",   # pycodestyle errors (basic style)
+  "W",   # pycodestyle warnings
+  "F",   # pyflakes (unused imports, undefined names)
+  "I",   # isort (import order)
+  "B",   # flake8-bugbear (likely bugs)
+  "UP",  # pyupgrade (modern Python syntax)
+  "SIM", # flake8-simplify (simpler code)
+]
+
+# ---------- pytest ----------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]          # lets tests `import simulator`, `import ingestion`, ...
+addopts = "-ra --strict-markers"
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]

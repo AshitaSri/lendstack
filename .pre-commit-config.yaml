@@ -1,0 +1,30 @@
+# Checks that run automatically on every `git commit`.
+# Run them on all files by hand with:  uv run pre-commit run --all-files
+repos:
+  # General hygiene checks
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files   # stops data files sneaking in
+        args: ["--maxkb=500"]
+      - id: detect-private-key        # stops SSH/TLS private keys being committed
+
+  # Ruff runs through uv, so it uses the exact version pinned in uv.lock
+  # (the same version CI uses) instead of a second, separately pinned copy.
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types_or: [python, pyi]

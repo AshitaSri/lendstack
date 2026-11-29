@@ -76,8 +76,8 @@ Simulator → Postgres (loans, payments)   MongoDB (borrower events)
 
 ## Phase 0 — Repo foundation (1 week)
 
-- [ ] Monorepo layout (`simulator/`, `ingestion/`, `dbt/`, `spark/`, `airflow/`, `ai/`, `api/`, `ui/`, `infra/`, `docs/adr/`)
-- [ ] Python 3.12 + `uv`, `ruff`, `pytest`, `pre-commit`, Makefile
+- [x] Monorepo layout (`simulator/`, `ingestion/`, `dbt/`, `spark/`, `airflow/`, `ai/`, `api/`, `ui/`, `infra/`, `docs/adr/`)
+- [x] Python 3.12 + `uv`, `ruff`, `pytest`, `pre-commit`, Makefile
 - [ ] Docker Compose skeleton: Postgres, MinIO, Airflow
 - [ ] GitHub Actions: lint + tests on every push
 - [ ] README template (problem → diagram → results → demo → decisions → setup)
@@ -227,3 +227,4 @@ Simulator → Postgres (loans, payments)   MongoDB (borrower events)
 ## Progress log
 
 - 2026-11-24: Plan created. Next: Phase 0.
+- 2026-11-29: Phase 0 — git + private GitHub repo; folder layout, uv, ruff, pytest, pre-commit, Makefile (17 tests green, ADR 0001).
