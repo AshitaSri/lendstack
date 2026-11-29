@@ -27,13 +27,13 @@ Six layers: fake company (sources) → ingestion (batch, streaming, APIs) → la
 
 ## Stack and conventions
 - Python 3.12, `uv`, `ruff`, `pytest`, `pre-commit`
-- Postgres, MongoDB, MinIO (S3), Iceberg, Spark, Trino, dbt, Airflow, Kafka/Redpanda + Debezium
+- Postgres, MongoDB, RustFS (S3-compatible, replaces MinIO — see ADR 0002), Iceberg, Spark, Trino, dbt, Airflow, Kafka/Redpanda + Debezium
 - AI: LLM APIs, Pydantic, LangGraph, pgvector/Qdrant, Langfuse, MCP
 - API: FastAPI (async). Infra: Docker Compose, GitHub Actions, Terraform (AWS)
 - Folder layout: `simulator/ ingestion/ spark/ dbt/ airflow/ ai/ api/ ui/ infra/ docs/adr/`
 
 ## Current status
-Phase 0 — not started. See Progress log in `PLAN.md`.
+Phase 0 — in progress (repo, tooling and local stack done; CI and README template next). See Progress log in `PLAN.md`.
 
 ## Machine limits
 - MacBook Air, Apple Silicon (arm64), 8 GB RAM. Docker gets ~4 GB.

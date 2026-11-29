@@ -1,0 +1,89 @@
+# LendStack local stack. Start with `make up`, pause with `make stop`.
+#
+# - Memory: Docker has ~4 GB on this laptop, so every service has a cap (3 GB in total).
+# - Ports are bound to 127.0.0.1: only this laptop can reach them, not the local network.
+# - Secrets come from .env (created by `make env`, ignored by git). See .env.example.
+
+name: lendstack
+
+services:
+  # Relational database: LendStack's lending tables (db "lendstack")
+  # and Airflow's own bookkeeping (db "airflow"), on one server to save RAM.
+  postgres:
+    image: postgres:17-alpine
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: lendstack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: lendstack
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD} # read by the init script below
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/local/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lendstack -d lendstack"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # S3-compatible object storage: where the lakehouse files (Iceberg) will live.
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    mem_limit: 512m
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+    ports:
+      - "127.0.0.1:9000:9000" # S3 API: what Spark, Iceberg and Trino talk to
+      - "127.0.0.1:9001:9001" # web console
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # Orchestrator. `standalone` runs scheduler + API/UI + DAG processor + triggerer
+  # in ONE container with LocalExecutor (tasks run as local processes, no Celery/Redis).
+  airflow:
+    image: apache/airflow:3.3.2-python3.12
+    command: standalone
+    mem_limit: 2g
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@postgres:5432/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY} # encrypts saved connections/passwords
+      AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET} # signs tokens between Airflow parts
+      AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY}
+      # Keep it small for an 8 GB laptop.
+      AIRFLOW__API__WORKERS: "1"
+      AIRFLOW__CORE__PARALLELISM: "4"
+      AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES: "1"
+      # Local only: no login screen, everyone is admin. Safe because the port is 127.0.0.1 only.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "-s", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 120s # first start runs Airflow's database migrations
+
+volumes:
+  postgres-data:
+  rustfs-data:

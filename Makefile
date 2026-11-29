@@ -1,6 +1,6 @@
 # LendStack developer commands. Run `make` or `make help` to list them.
 .DEFAULT_GOAL := help
-.PHONY: help install lint format test check clean
+.PHONY: help install lint format test check clean env up stop down ps logs reset
 
 help: ## Show this list of commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -26,3 +26,33 @@ check: lint test ## Lint + tests (exactly what CI runs)
 clean: ## Remove tool caches
 	rm -rf .pytest_cache .ruff_cache
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
+
+# ---------- Local stack (Docker Compose) ----------
+# Optional: pick services with s=..., e.g. `make up s=postgres` or `make logs s=airflow`.
+
+env: .env ## Create .env with random local secrets (never overwrites)
+
+.env:
+	uv run python infra/local/create_env.py
+
+up: .env ## Start the stack (or s=...) and wait until healthy
+	docker compose up -d --wait --wait-timeout 300 $(s)
+	@echo ""
+	@echo "  Airflow UI      http://localhost:8080"
+	@echo "  RustFS console  http://localhost:9001  (RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY in .env)"
+	@echo "  Postgres        localhost:5432  db=lendstack user=lendstack (password in .env)"
+
+stop: ## Stop containers, keep them and their data (frees RAM)
+	docker compose stop $(s)
+
+down: ## Remove containers, keep data volumes
+	docker compose down
+
+ps: ## Show each service's status and health
+	docker compose ps
+
+logs: ## Follow logs (one service: make logs s=airflow)
+	docker compose logs -f --tail=100 $(s)
+
+reset: ## DANGER: remove containers AND delete all local data volumes
+	docker compose down --volumes

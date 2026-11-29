@@ -56,7 +56,7 @@ Simulator → Postgres (loans, payments)   MongoDB (borrower events)
             Documents (PDF/Word/Excel)   Public: CFPB, FRED API, HMDA
                      │ batch (Airflow, Airbyte)   │ CDC (Debezium → Kafka)
                      ▼                            ▼
-            ┌──────── LAKEHOUSE (Iceberg on MinIO/S3) ────────┐
+            ┌──────── LAKEHOUSE (Iceberg on RustFS/S3) ───────┐
             │ bronze → silver (cleaned, PII masked) → gold     │
             │ Spark · dbt · Trino · data contracts · DQ checks  │
             └───────────────────────────────────────────────────┘
@@ -78,7 +78,7 @@ Simulator → Postgres (loans, payments)   MongoDB (borrower events)
 
 - [x] Monorepo layout (`simulator/`, `ingestion/`, `dbt/`, `spark/`, `airflow/`, `ai/`, `api/`, `ui/`, `infra/`, `docs/adr/`)
 - [x] Python 3.12 + `uv`, `ruff`, `pytest`, `pre-commit`, Makefile
-- [ ] Docker Compose skeleton: Postgres, MinIO, Airflow
+- [x] Docker Compose skeleton: Postgres, RustFS (S3), Airflow
 - [ ] GitHub Actions: lint + tests on every push
 - [ ] README template (problem → diagram → results → demo → decisions → setup)
 
@@ -93,7 +93,7 @@ Simulator → Postgres (loans, payments)   MongoDB (borrower events)
 - [ ] FRED interest-rate API ingestion (REST, retries, incremental by date)
 - [ ] CFPB complaint exports ingestion (bimonthly files → incremental)
 - [ ] One source via **Airbyte** (e.g. Postgres → bronze)
-- [ ] Bronze Iceberg tables on MinIO; Airflow DAGs with safe reruns and backfill
+- [ ] Bronze Iceberg tables on RustFS; Airflow DAGs with safe reruns and backfill
 - [ ] Use `polars` for small file jobs, Spark for large ones (note why in an ADR)
 
 **Definition of done:** 90 simulated days loaded to bronze; rerunning any day gives identical results.
@@ -228,3 +228,4 @@ Simulator → Postgres (loans, payments)   MongoDB (borrower events)
 
 - 2026-11-24: Plan created. Next: Phase 0.
 - 2026-11-29: Phase 0 — git + private GitHub repo; folder layout, uv, ruff, pytest, pre-commit, Makefile (17 tests green, ADR 0001).
+- 2026-11-29: Phase 0 — local stack: Postgres 17 + RustFS 1.0.7 (MinIO image gone from Docker Hub) + Airflow 3.3.2 standalone. `make up` healthy in ~23 s, ~1.2 GB RAM idle, smoke DAG green; 40 tests (ADR 0002).
