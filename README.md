@@ -1,0 +1,133 @@
+# LendStack
+
+[![CI](https://github.com/AshitaSri/lendstack/actions/workflows/ci.yml/badge.svg)](https://github.com/AshitaSri/lendstack/actions/workflows/ci.yml)
+
+**A simulated lending company with a full data platform, a privacy layer, and an AI layer on top.**
+
+> All data is **synthetic** (made by our own simulator) or **public** (CFPB complaints, FRED rates,
+> HMDA). No real customer data, ever.
+
+---
+
+## 1. The problem
+
+Lending companies sit on some of the most sensitive data there is: names, SSNs, incomes, payment
+histories. They want to use AI on it (read hardship letters, triage complaints, answer analysts'
+questions), but every prompt sent to an LLM is a possible data leak.
+
+LendStack builds the whole picture end to end, on an 8 GB laptop:
+
+1. a **fake lending company** that produces realistic, messy data every "business day",
+2. a **data platform** that ingests it (batch, streaming, APIs) into a bronze/silver/gold lakehouse,
+3. a **privacy layer**: `loansynth` (synthetic data that is useful *and* private, with proof)
+   and `veil` (a gateway so real PII never reaches an LLM),
+4. an **AI layer** on top: document extraction, complaint triage, a RAG copilot and an analytics
+   agent, all measured with evals.
+
+## 2. Architecture
+
+```mermaid
+flowchart LR
+    subgraph Sources
+        SIM[Simulator] --> PG[(Postgres<br/>loans, payments)]
+        MONGO[(MongoDB<br/>borrower events)]
+        PUB[Public data<br/>CFPB · FRED · HMDA]
+        DOCS[Documents<br/>PDF · Word · Excel]
+    end
+
+    subgraph Lakehouse["Lakehouse — Iceberg on S3 (RustFS locally)"]
+        B[bronze] --> S[silver<br/>cleaned, PII masked] --> G[gold<br/>star schema]
+    end
+
+    subgraph Privacy
+        LS[loansynth<br/>synthetic data]
+        VEIL[veil<br/>LLM privacy gateway]
+    end
+
+    subgraph AI["AI layer"]
+        EX[Doc extraction]
+        RAG[RAG copilot]
+        AG[Analytics agent]
+    end
+
+    PG -- batch / CDC --> B
+    MONGO --> B
+    PUB --> B
+    DOCS --> B
+    G --> LS
+    G --> AG
+    EX & RAG & AG --> VEIL --> LLM[(LLM APIs)]
+    AF[Airflow] -. orchestrates .-> Lakehouse
+```
+
+**Built so far:** Phase 0 (repo, tooling, local stack, CI). Everything else is the plan, see
+[PLAN.md](PLAN.md).
+
+## 3. Results
+
+Each phase adds its numbers here. Numbers are measured, not estimated.
+
+### Phase 0 — Foundation ✅
+
+| What | Result |
+|---|---|
+| `make up`: Postgres + RustFS + Airflow all healthy | **~23 s** (images cached) |
+| Memory at rest, whole stack | **~1.2 GB** (Airflow 1.04 GB, Postgres 88 MB, RustFS 40 MB) out of a 4 GB Docker budget |
+| Memory caps (enforced by a test) | 3 GB total, every service capped |
+| Automated tests | **40**, covering folder layout, `.gitignore` rules, secret generation and compose guardrails |
+| CI on every push | **~14 s** from start to green |
+| Airflow smoke DAG | runs end to end in ~5 s |
+
+<!-- Phase 1+: results tables go here (delinquency query, privacy scores, eval tables, ...) -->
+
+## 4. Demo
+
+_Coming with Phase 1: a simulated business day landing in the lakehouse._
+
+<!-- Later: 3-minute video + screenshots (Airflow, dashboards, veil audit log, copilot). -->
+
+## 5. Key decisions
+
+Every big choice is written down as an **ADR** (Architecture Decision Record): the context,
+the decision, the alternatives, and what it costs us.
+
+| # | Decision |
+|---|---|
+| [0001](docs/adr/0001-one-uv-project-for-the-monorepo.md) | One uv project for the whole monorepo |
+| [0002](docs/adr/0002-local-stack-on-a-4gb-docker-budget.md) | Local stack on a 4 GB Docker budget; RustFS instead of MinIO |
+
+## 6. Run it locally
+
+**You need:** macOS or Linux, [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+(≈4 GB memory), [uv](https://docs.astral.sh/uv/), `make`.
+
+```bash
+make install   # Python 3.12 env + git pre-commit hooks
+make up        # create .env with random secrets, start the stack, wait until healthy
+make check     # lint + tests (exactly what CI runs)
+make stop      # stop containers and free memory (data is kept)
+```
+
+| Service | Where | Login |
+|---|---|---|
+| Airflow | http://localhost:8080 | none locally |
+| RustFS console (S3) | http://localhost:9001 | `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` in `.env` |
+| Postgres | `localhost:5432`, db `lendstack` | user `lendstack`, `POSTGRES_PASSWORD` in `.env` |
+
+Run `make` to list every command.
+
+### Repo layout
+
+```
+simulator/   the fake lending company          ai/       LLM extraction, RAG, agents
+ingestion/   batch + API loaders               api/      FastAPI service
+spark/       Spark jobs                        ui/       front end
+dbt/         silver/gold models                privacy/  loansynth + veil
+airflow/     DAGs                              infra/    local stack + Terraform
+docs/adr/    decision records                  tests/    pytest suite
+```
+
+---
+
+_Built as a portfolio project for Data + AI engineering roles. AI-assisted development
+(Claude Code) was used throughout; every design choice is documented in the ADRs._

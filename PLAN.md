@@ -80,7 +80,7 @@ Simulator → Postgres (loans, payments)   MongoDB (borrower events)
 - [x] Python 3.12 + `uv`, `ruff`, `pytest`, `pre-commit`, Makefile
 - [x] Docker Compose skeleton: Postgres, RustFS (S3), Airflow
 - [x] GitHub Actions: lint + tests on every push
-- [ ] README template (problem → diagram → results → demo → decisions → setup)
+- [x] README template (problem → diagram → results → demo → decisions → setup)
 
 **Definition of done:** `make up` starts the stack; CI is green.
 
@@ -230,3 +230,4 @@ Simulator → Postgres (loans, payments)   MongoDB (borrower events)
 - 2026-11-29: Phase 0 — git + private GitHub repo; folder layout, uv, ruff, pytest, pre-commit, Makefile (17 tests green, ADR 0001).
 - 2026-11-29: Phase 0 — local stack: Postgres 17 + RustFS 1.0.7 (MinIO image gone from Docker Hub) + Airflow 3.3.2 standalone. `make up` healthy in ~23 s, ~1.2 GB RAM idle, smoke DAG green; 40 tests (ADR 0002).
 - 2026-11-30: Phase 0 — GitHub Actions CI: uv sync --locked, make check, compose.yaml validation on every push.
+- 2026-11-30: Phase 0 DONE — README (problem → diagram → results → demo → decisions → setup) with Phase 0 numbers; LinkedIn draft in docs/linkedin/phase-0.md. Next: Week 2, Phase 1 (OLTP schema + simulator v1).

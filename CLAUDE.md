@@ -33,7 +33,7 @@ Six layers: fake company (sources) → ingestion (batch, streaming, APIs) → la
 - Folder layout: `simulator/ ingestion/ spark/ dbt/ airflow/ ai/ api/ ui/ infra/ docs/adr/`
 
 ## Current status
-Phase 0 — in progress (repo, tooling and local stack done; CI and README template next). See Progress log in `PLAN.md`.
+Phase 0 — done (2026-11-30): `make up` works, CI green. Next: Phase 1, Week 2 (lending OLTP schema in Postgres + simulator v1). See Progress log in `PLAN.md`.
 
 ## Machine limits
 - MacBook Air, Apple Silicon (arm64), 8 GB RAM. Docker gets ~4 GB.
