@@ -46,7 +46,14 @@ def test_expected_folder_exists(folder):
 
 @pytest.mark.parametrize(
     "path",
-    [".env", ".env.local", "data/loans.csv", "server.key", ".venv/bin/python"],
+    [
+        ".env",
+        ".env.local",
+        "data/loans.csv",
+        "server.key",
+        ".venv/bin/python",
+        ".claude/settings.json",
+    ],
 )
 def test_secrets_and_data_are_ignored(path):
     assert is_git_ignored(path), f"{path} should be ignored by git"

@@ -20,7 +20,8 @@ htmlcov/
 !.env.example
 *.pem
 *.key
-.claude/settings.local.json
+# personal Claude Code / tool settings (they contain local paths)
+.claude/
 
 # --- Local data (synthetic or not, data stays out of git) ---
 data/
