@@ -60,8 +60,8 @@ flowchart LR
     AF[Airflow] -. orchestrates .-> Lakehouse
 ```
 
-**Built so far:** Phase 0 (repo, tooling, local stack, CI). Everything else is the plan, see
-[PLAN.md](PLAN.md).
+**Built so far:** Phase 0 (repo, tooling, local stack, CI). The rest of the diagram is being
+built phase by phase; each phase adds its results below.
 
 ## 3. Results
 

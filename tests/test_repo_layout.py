@@ -53,6 +53,11 @@ def test_expected_folder_exists(folder):
         "server.key",
         ".venv/bin/python",
         ".claude/settings.json",
+        # personal planning notes stay local
+        "CLAUDE.md",
+        "PLAN.md",
+        "PRIVACY_PLAN.md",
+        "docs/linkedin/phase-0.md",
     ],
 )
 def test_secrets_and_data_are_ignored(path):

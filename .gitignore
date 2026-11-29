@@ -50,3 +50,9 @@ dbt/**/logs/
 .DS_Store
 .idea/
 .vscode/
+
+# --- Personal planning notes: kept on this laptop only, not published ---
+CLAUDE.md
+PLAN.md
+PRIVACY_PLAN.md
+docs/linkedin/
