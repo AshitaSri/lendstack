@@ -1,0 +1,43 @@
+# CI: runs on GitHub's machines for every push and pull request.
+# It runs the same `make check` you run locally, so "green locally" means "green in CI".
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# If you push twice quickly, cancel the older run instead of running both.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read # this workflow only reads the code
+
+jobs:
+  check:
+    name: Lint + tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install uv (and cache downloaded packages)
+        uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+
+      - name: Install exact versions from uv.lock
+        # --locked fails if uv.lock is out of date with pyproject.toml, instead of silently updating it
+        run: uv sync --locked
+
+      - name: Lint + tests
+        run: make check
+
+      - name: Validate compose.yaml
+        # Creates a throwaway .env with random secrets, then asks Docker Compose to parse the file.
+        # Catches YAML mistakes and missing variables without starting any containers.
+        run: |
+          make env
+          docker compose config --quiet
