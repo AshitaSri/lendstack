@@ -3,6 +3,7 @@
 import os
 
 import psycopg
+from psycopg import sql
 
 
 def connect(dbname: str | None = None, **kwargs) -> psycopg.Connection:
@@ -20,3 +21,17 @@ def connect(dbname: str | None = None, **kwargs) -> psycopg.Connection:
         dbname=dbname or os.environ.get("POSTGRES_DB", "lendstack"),
         **kwargs,
     )
+
+
+def insert_rows(conn: psycopg.Connection, table: str, rows: list[dict]) -> None:
+    """Insert dicts into lending.<table>. All rows must have the same keys (= column names)."""
+    if not rows:
+        return
+    columns = list(rows[0])
+    query = sql.SQL("insert into lending.{} ({}) values ({})").format(
+        sql.Identifier(table),
+        sql.SQL(", ").join(map(sql.Identifier, columns)),
+        sql.SQL(", ").join(sql.Placeholder() * len(columns)),
+    )
+    with conn.cursor() as cur:
+        cur.executemany(query, [[row[c] for c in columns] for row in rows])
