@@ -1,6 +1,9 @@
 # LendStack developer commands. Run `make` or `make help` to list them.
 .DEFAULT_GOAL := help
-.PHONY: help install lint format test check clean env up stop down ps logs reset
+
+# Load .env into Python commands when it exists (CI has no .env and sets variables itself).
+ENV_FILE := $(if $(wildcard .env),--env-file .env,)
+.PHONY: help install lint format test check clean env up stop down ps logs reset db-migrate db-shell
 
 help: ## Show this list of commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -18,8 +21,8 @@ format: ## Auto-fix style issues
 	uv run ruff check --fix .
 	uv run ruff format .
 
-test: ## Run the test suite
-	uv run pytest
+test: ## Run the test suite (database tests need `make up s=postgres`)
+	uv run $(ENV_FILE) pytest
 
 check: lint test ## Lint + tests (exactly what CI runs)
 
@@ -56,3 +59,11 @@ logs: ## Follow logs (one service: make logs s=airflow)
 
 reset: ## DANGER: remove containers AND delete all local data volumes
 	docker compose down --volumes
+
+# ---------- Lending database ----------
+
+db-migrate: .env ## Create/upgrade the lending tables in Postgres
+	uv run $(ENV_FILE) python -m simulator.migrate
+
+db-shell: ## Open a SQL prompt on the lending database
+	docker compose exec postgres psql -U lendstack -d lendstack

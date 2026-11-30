@@ -95,6 +95,9 @@ the decision, the alternatives, and what it costs us.
 |---|---|
 | [0001](docs/adr/0001-one-uv-project-for-the-monorepo.md) | One uv project for the whole monorepo |
 | [0002](docs/adr/0002-local-stack-on-a-4gb-docker-budget.md) | Local stack on a 4 GB Docker budget; RustFS instead of MinIO |
+| [0003](docs/adr/0003-plain-sql-migrations.md) | Plain SQL migration files with a small Python runner |
+
+The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
 
 ## 6. Run it locally
 
@@ -102,10 +105,11 @@ the decision, the alternatives, and what it costs us.
 (≈4 GB memory), [uv](https://docs.astral.sh/uv/), `make`.
 
 ```bash
-make install   # Python 3.12 env + git pre-commit hooks
-make up        # create .env with random secrets, start the stack, wait until healthy
-make check     # lint + tests (exactly what CI runs)
-make stop      # stop containers and free memory (data is kept)
+make install     # Python 3.12 env + git pre-commit hooks
+make up          # create .env with random secrets, start the stack, wait until healthy
+make db-migrate  # create/upgrade the lending tables in Postgres
+make check       # lint + tests (exactly what CI runs)
+make stop        # stop containers and free memory (data is kept)
 ```
 
 | Service | Where | Login |

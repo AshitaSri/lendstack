@@ -19,6 +19,25 @@ jobs:
     name: Lint + tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+
+    # A real, throwaway Postgres for the database tests (same version as compose.yaml).
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: lendstack
+          POSTGRES_PASSWORD: ci-only-throwaway # not a secret: this database lives for one CI run
+          POSTGRES_DB: lendstack
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lendstack"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    env:
+      POSTGRES_PASSWORD: ci-only-throwaway
+      REQUIRE_DB: "1" # in CI, an unreachable database is a failure, never a silent skip
+
     steps:
       - name: Get the code
         uses: actions/checkout@v7
