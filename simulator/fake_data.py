@@ -56,10 +56,15 @@ def at_nine_am(day: date) -> datetime:
     return datetime.combine(day, time(9), tzinfo=UTC)
 
 
+def add_months(day: date, months: int) -> date:
+    """The first of the month, `months` months after `day`'s month (e.g. Jan 15 + 2 -> Mar 1)."""
+    month_index = day.year * 12 + day.month - 1 + months
+    return date(month_index // 12, month_index % 12 + 1, 1)
+
+
 def first_of_month_after_next(day: date) -> date:
     """First payment date: e.g. a loan made on Jan 15 is first due on Mar 1."""
-    month_index = day.year * 12 + day.month - 1 + 2
-    return date(month_index // 12, month_index % 12 + 1, 1)
+    return add_months(day, 2)
 
 
 def make_borrower(rng: random.Random, fake: Faker, borrower_id: int, as_of: date) -> dict:
@@ -111,9 +116,15 @@ def interest_rate(rng: random.Random, product_code: str, credit_score: int) -> D
     return max(rate, Decimal("0.0200"))
 
 
-def make_loan(rng: random.Random, loan_id: int, borrower: dict, origination_date: date) -> dict:
-    """A new loan for `borrower`, as it looks on the day it is made."""
-    code = pick_product(rng)
+def make_loan(
+    rng: random.Random,
+    loan_id: int,
+    borrower: dict,
+    origination_date: date,
+    product_code: str | None = None,
+) -> dict:
+    """A new loan for `borrower`, as it looks on the day it is made (random product if None)."""
+    code = product_code or pick_product(rng)
     principal = loan_amount(rng, code, borrower["annual_income"])
     rate = interest_rate(rng, code, borrower["credit_score"])
     term = PRODUCTS[code].term_months

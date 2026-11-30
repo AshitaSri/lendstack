@@ -3,7 +3,7 @@
 
 # Load .env into Python commands when it exists (CI has no .env and sets variables itself).
 ENV_FILE := $(if $(wildcard .env),--env-file .env,)
-.PHONY: help install lint format test check clean env up stop down ps logs reset db-migrate db-shell
+.PHONY: help install lint format test check clean env up stop down ps logs reset db-migrate db-shell sim-init sim-reset
 
 help: ## Show this list of commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -67,3 +67,11 @@ db-migrate: .env ## Create/upgrade the lending tables in Postgres
 
 db-shell: ## Open a SQL prompt on the lending database
 	docker compose exec postgres psql -U lendstack -d lendstack
+
+# ---------- Simulator ----------
+
+sim-init: db-migrate ## Load the starting loan book (1,000 existing loans) into an empty database
+	uv run $(ENV_FILE) python -m simulator.loan_book
+
+sim-reset: db-migrate ## DANGER: delete all simulated data, then load the starting book again
+	uv run $(ENV_FILE) python -m simulator.loan_book --reset
