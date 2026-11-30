@@ -68,6 +68,7 @@ def apply_on_time_payments(loan: dict, count: int) -> None:
         _, principal = split_payment(balance, loan["interest_rate"], loan["monthly_payment"])
         balance -= principal
     loan["current_balance"] = balance
+    loan["next_due_date"] = due_date(loan, count)
     if count:
         loan["updated_at"] = at_nine_am(due_date(loan, count - 1))
 

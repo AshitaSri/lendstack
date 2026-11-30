@@ -37,6 +37,7 @@ erDiagram
         numeric current_balance ">= 0"
         text status "active | paid_off | charged_off"
         date closed_date
+        date next_due_date "next unpaid installment; null when closed"
     }
     payments {
         bigint payment_id PK
@@ -77,6 +78,7 @@ erDiagram
 | **`payments.external_ref` is not unique** | Payment processors sometimes send the same payment twice. The source accepts it, like many real systems do, and the lakehouse must detect and remove the duplicate (Phase 2). |
 | **PII columns tagged with `comment ... is 'pii'`** | Masking (silver), veil and the DQ test generator can ask the database which columns are sensitive instead of keeping a separate list. |
 | **Only primary/unique keys for now, no extra indexes** | Performance indexes come in the `EXPLAIN ANALYZE` task, so there is a real before/after to measure. |
+| **`loans.next_due_date` added by migration `0003`, not by editing `0001`** | `0001` had already run on every database. The new migration adds the column and backfills it for existing loans (verified: 0 differences vs. the Python calculation on 1,000 loans). |
 | **Money as `numeric(12, 2)`** | Exact decimal arithmetic. Floats would make cents drift. |
 
 ## Known simplifications (on purpose, for now)

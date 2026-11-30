@@ -70,6 +70,8 @@ def add_loan(conn, **overrides) -> int:
         "created_at": T0,
         "updated_at": T0,
     } | overrides
+    if "next_due_date" not in overrides:
+        row["next_due_date"] = "2026-02-01" if row["status"] == "active" else None
     return insert(conn, "loans", row, returning="loan_id")
 
 
@@ -187,6 +189,22 @@ def test_close_date_matches_status(db, status, closed_date):
 def test_paid_off_loan_must_owe_nothing(db):
     with pytest.raises(errors.CheckViolation):
         add_loan(db, status="paid_off", closed_date="2026-06-01", current_balance=10)
+
+
+def test_active_loan_must_have_a_next_due_date(db):
+    with pytest.raises(errors.CheckViolation):
+        add_loan(db, next_due_date=None)
+
+
+def test_closed_loan_has_no_next_due_date(db):
+    with pytest.raises(errors.CheckViolation):
+        add_loan(
+            db,
+            status="paid_off",
+            closed_date="2026-06-01",
+            current_balance=0,
+            next_due_date="2026-07-01",
+        )
 
 
 def test_first_payment_must_be_after_origination(db):

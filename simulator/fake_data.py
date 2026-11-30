@@ -143,6 +143,7 @@ def make_loan(
         "current_balance": principal,
         "status": "active",
         "closed_date": None,
+        "next_due_date": first_of_month_after_next(origination_date),
         "created_at": now,
         "updated_at": now,
     }

@@ -3,7 +3,7 @@
 
 # Load .env into Python commands when it exists (CI has no .env and sets variables itself).
 ENV_FILE := $(if $(wildcard .env),--env-file .env,)
-.PHONY: help install lint format test check clean env up stop down ps logs reset db-migrate db-shell sim-init sim-reset
+.PHONY: help install lint format test check clean env up stop down ps logs reset db-migrate db-shell sim-init sim-reset sim-run
 
 help: ## Show this list of commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -75,3 +75,6 @@ sim-init: db-migrate ## Load the starting loan book (1,000 existing loans) into 
 
 sim-reset: db-migrate ## DANGER: delete all simulated data, then load the starting book again
 	uv run $(ENV_FILE) python -m simulator.loan_book --reset
+
+sim-run: db-migrate ## Simulate the next business days (default 1; e.g. make sim-run days=30)
+	uv run $(ENV_FILE) python -m simulator.business_day --days $(or $(days),1)
