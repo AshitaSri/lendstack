@@ -17,8 +17,9 @@ import psycopg
 
 from simulator import settings
 from simulator.amortization import split_payment
-from simulator.db import connect, insert_rows
+from simulator.db import advance_id_counters, connect, insert_rows
 from simulator.fake_data import (
+    ESCROW_CUSHION_MONTHS,
     PRODUCTS,
     add_months,
     at_nine_am,
@@ -100,8 +101,12 @@ def build_loan_book(
 
         if PRODUCTS[loan["product_code"]].has_escrow:
             escrow = make_escrow_account(rng, len(book.escrow_accounts) + 1, loan)
-            # Money saved up since the last tax/insurance bill (1 to 12 months' worth).
-            escrow["balance"] = escrow["monthly_amount"] * rng.randint(1, 12)
+            # The yearly bill is paid in the loan's anniversary month. Since the last bill, the
+            # borrower has paid in one month of escrow per installment (at most 11), on top of
+            # the cushion collected at closing.
+            months_since_bill = (start_date.month - origination.month - 1) % 12
+            months_saved = min(months_since_bill, installments_due_before(loan, start_date))
+            escrow["balance"] = escrow["monthly_amount"] * (months_saved + ESCROW_CUSHION_MONTHS)
             escrow["updated_at"] = loan["updated_at"]
             book.escrow_accounts.append(escrow)
 
@@ -125,17 +130,7 @@ def load_loan_book(conn: psycopg.Connection, book: LoanBook) -> None:
         insert_rows(conn, "borrowers", book.borrowers)
         insert_rows(conn, "loans", book.loans)
         insert_rows(conn, "escrow_accounts", book.escrow_accounts)
-        # We chose the IDs ourselves, so move each ID counter past them; otherwise the next
-        # row inserted without an ID would get id 1 and clash.
-        for table, column in [
-            ("borrowers", "borrower_id"),
-            ("loans", "loan_id"),
-            ("escrow_accounts", "escrow_account_id"),
-        ]:
-            conn.execute(
-                f"select setval(pg_get_serial_sequence('lending.{table}', '{column}'),"
-                f" (select coalesce(max({column}), 1) from lending.{table}))"
-            )
+        advance_id_counters(conn)
 
 
 def main(argv: list[str] | None = None) -> int:

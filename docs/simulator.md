@@ -1,0 +1,62 @@
+# The simulator — a fake lender, one business day at a time
+
+The simulator plays the lending company. It writes into the lending database
+([data-model.md](data-model.md)) exactly as the company's own systems would, so the data
+platform has realistic data to ingest. All data is synthetic.
+
+```bash
+make up s=postgres
+make sim-init            # load the starting loan book (1,000 existing loans)
+make sim-run days=30     # simulate the next 30 business days
+make sim-reset           # wipe everything and load the starting book again
+```
+
+## Repeatable randomness
+
+Every decision comes from a **seeded** random generator (`rng_for(seed, ...)`), never from the
+clock or the global `random` module. Same seed → the exact same borrowers, loans, payments and
+delinquency, byte for byte. A test resets the database, re-runs 30 days and compares an MD5
+fingerprint of everything written.
+
+Each decision has its own stream, keyed by what it is about (e.g. `("installment", loan_id,
+due_date)`), so the answer never depends on what else happened that day.
+
+## The starting book (`simulator/loan_book.py`)
+
+1,000 loans the bank already has on the start date (2026-01-01), made 1–60 months earlier.
+Every installment due before the start counts as paid on time, so balances are already paid
+down. Escrow pots hold the months saved since the last yearly bill, plus a 2-month cushion.
+
+## One business day (`simulator/business_day.py`)
+
+| Order | Event | Rule |
+|---|---|---|
+| 1 | Escrow bills | First business day of a month: yearly tax (75 %) + insurance (25 %) for mortgages in their anniversary month. Bill = 12 months of escrow −5 % to +15 %, so a pot can go negative (shortage). |
+| 2 | Payments | Each borrower has a fixed habit: **reliable** (~85 %): 85 % pay up to 7 days early, else 1–12 days late · **often late** (~12 %): 3–25 days late · **struggling** (3 %+, more with low credit scores): 15–45 days late, or skip the installment. Payment = interest + principal + escrow, plus a 5 % late fee if more than 15 days late. |
+| 3 | Early payoffs | Borrowers who are not behind: ~1 %/month for mortgages, ~2 %/month for auto/personal. |
+| 4 | Charge-offs | 120+ days past due → written off and closed. |
+| 5 | New loans | 2–8 new borrowers per day. |
+| 6 | Delinquency | One row per active loan: days since the oldest unpaid due date. |
+
+Rules: days run in order, each exactly once, each in one transaction. Weekends are skipped. A due
+date that falls on a weekend moves to the next business day when deciding whether a payment
+is late.
+
+## 30 days with the default seed (2026-01-01 → 2026-02-11)
+
+| | |
+|---|---|
+| Runtime | ~3.5 s |
+| Loans | 1,000 → 1,155 (155 new, 21 paid off) |
+| Payments | ~1,850 |
+| On time or early / within grace / late fee | ~68 % / ~28 % / ~4 % |
+| Loans 30+ days past due at the end | ~2.5 % |
+| Escrow accounts in shortage | ~1.3 % |
+
+## Known simplifications (on purpose, for v1)
+
+- No holidays, only weekends.
+- Struggling borrowers who skip an installment never catch up, so they head to charge-off.
+- Paying off early leaves the escrow pot as it is (real lenders refund it).
+- Adjustable-rate loans keep their starting rate (linking them to FRED rates comes later).
+- The data is **clean**: messy data (duplicates, nulls, late-arriving rows) is the next step.

@@ -1,20 +1,25 @@
-"""Run the lender one business day at a time (v1: payments and delinquency).
+"""Run the lender one business day at a time.
 
-Each business day (Monday to Friday):
-1. Payments. Every active loan has a next unpaid installment. When the borrower pays it is
-   decided ONCE per installment from the seed, so a re-run always makes the same decision:
+Each business day (Monday to Friday), in this order:
+1. Escrow bills. On the first business day of a month, mortgages whose anniversary month it is
+   get their yearly property tax + insurance paid out of escrow (the pot can go negative).
+2. Payments. Every active loan has a next unpaid installment. WHEN the borrower pays it is
+   decided once per installment from the seed, so a re-run always makes the same decision:
      - reliable payers (most people): up to a week early, sometimes a few days late
      - often-late payers: 3 to 25 days late
      - struggling payers: very late, or they skip the installment entirely
-   If that planned date has arrived, the payment happens today. Paid more than 15 days after
-   the due date -> a 5 % late fee.
-2. Delinquency. Every active loan gets today's row: how many days past due, and how much.
+   Paid more than 15 days after the due date -> a 5 % late fee.
+3. Early payoffs. A borrower who is not behind may pay off the whole loan (refinance, sale).
+4. Charge-offs. A loan 120+ days past due is written off and closed.
+5. New loans. 2 to 8 new borrowers take out a loan.
+6. Delinquency. Every loan still active gets today's row: days past due and amount past due.
 
 Run:  make sim-run days=30    (simulates the next 30 business days)
 """
 
 import argparse
 import sys
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -24,12 +29,27 @@ from psycopg.rows import dict_row
 
 from simulator import settings
 from simulator.amortization import split_payment, to_cents
-from simulator.db import connect, insert_rows
-from simulator.fake_data import add_months, at_nine_am, rng_for
+from simulator.db import advance_id_counters, connect, insert_rows
+from simulator.fake_data import (
+    PRODUCTS,
+    add_months,
+    at_nine_am,
+    faker_for,
+    make_borrower,
+    make_escrow_account,
+    make_loan,
+    rng_for,
+)
 
 LATE_FEE_AFTER_DAYS = 15
 LATE_FEE_RATE = Decimal("0.05")  # 5 % of the monthly payment
+CHARGE_OFF_AFTER_DAYS = 120
 PAYMENT_METHODS = {"ach": 70, "card": 15, "check": 10, "wire": 5}
+# Chance per business day that a borrower who is up to date pays the whole loan off.
+# About 1 % a month for mortgages (refinance, home sale), about 2 % for car/personal loans.
+EARLY_PAYOFF_CHANCE = {True: 0.0004, False: 0.001}  # key: product has escrow (= mortgage)
+NEW_LOANS_PER_DAY = (2, 8)
+PROPERTY_TAX_SHARE = Decimal("0.75")  # the rest of the yearly escrow bill is insurance
 
 
 @dataclass
@@ -38,7 +58,11 @@ class DaySummary:
     payments: int = 0
     late_payments: int = 0
     late_fees: int = 0
-    paid_off: int = 0
+    early_payoffs: int = 0
+    paid_off: int = 0  # all loans closed as paid off today (final installment or early)
+    charge_offs: int = 0
+    new_loans: int = 0
+    escrow_bills: int = 0
     collected: Decimal = Decimal(0)
     loans_30_plus_days_late: int = 0
 
@@ -55,6 +79,10 @@ def next_business_day(day: date) -> date:
 
 def first_business_day(start: date) -> date:
     return start if start.weekday() < 5 else next_business_day(start)
+
+
+def is_first_business_day_of_month(day: date) -> bool:
+    return day == first_business_day(day.replace(day=1))
 
 
 def months_between(earlier: date, later: date) -> int:
@@ -89,40 +117,142 @@ def planned_payment_date(seed: int, loan_id: int, due: date, payer: str) -> date
     return due + timedelta(days=offset)
 
 
-# ---------- money ----------
+# ---------- payments ----------
 
 
-def make_payment(seed: int, loan: dict, today: date) -> dict:
-    """Today's payment row for the loan's next installment."""
-    due = loan["next_due_date"]
-    installment_number = months_between(loan["first_payment_date"], due) + 1
+def payment_row(seed: int, loan: dict, today: date, **amounts: Decimal) -> dict:
+    rng = rng_for(seed, "payment", loan["loan_id"], loan["next_due_date"])
+    return {
+        "loan_id": loan["loan_id"],
+        "external_ref": f"TXN-{rng.getrandbits(48):012x}",
+        "due_date": loan["next_due_date"],
+        "payment_date": today,
+        "payment_method": rng.choices(list(PAYMENT_METHODS), list(PAYMENT_METHODS.values()))[0],
+        "amount": sum(amounts.values()),
+        **amounts,
+        "created_at": at_nine_am(today),
+    }
+
+
+def installment_payment(seed: int, loan: dict, today: date) -> dict | None:
+    """Today's payment of the next installment, or None if the borrower doesn't pay today."""
+    payer = payer_type(seed, loan["loan_id"], loan["credit_score"])
+    planned = planned_payment_date(seed, loan["loan_id"], loan["next_due_date"], payer)
+    if planned is None or planned > today:
+        return None
+
+    installment_number = months_between(loan["first_payment_date"], loan["next_due_date"]) + 1
     interest, principal = split_payment(
         loan["current_balance"],
         loan["interest_rate"],
         loan["monthly_payment"],
         is_final=installment_number >= loan["term_months"],
     )
-    escrow = loan["escrow_monthly"] or Decimal(0)
-    days_late = (today - due).days
-    late_fee = (
-        to_cents(loan["monthly_payment"] * LATE_FEE_RATE)
-        if days_late > LATE_FEE_AFTER_DAYS
-        else Decimal(0)
+    days_late = (today - loan["next_due_date"]).days
+    late_fee = Decimal(0)
+    if days_late > LATE_FEE_AFTER_DAYS:
+        late_fee = to_cents(loan["monthly_payment"] * LATE_FEE_RATE)
+    return payment_row(
+        seed,
+        loan,
+        today,
+        principal_amount=principal,
+        interest_amount=interest,
+        escrow_amount=loan["escrow_monthly"] or Decimal(0),
+        late_fee_amount=late_fee,
     )
-    rng = rng_for(seed, "payment", loan["loan_id"], due)
-    return {
-        "loan_id": loan["loan_id"],
-        "external_ref": f"TXN-{rng.getrandbits(48):012x}",
-        "due_date": due,
-        "payment_date": today,
-        "payment_method": rng.choices(list(PAYMENT_METHODS), list(PAYMENT_METHODS.values()))[0],
-        "amount": interest + principal + escrow + late_fee,
-        "principal_amount": principal,
-        "interest_amount": interest,
-        "escrow_amount": escrow,
-        "late_fee_amount": late_fee,
-        "created_at": at_nine_am(today),
-    }
+
+
+def early_payoff(seed: int, loan: dict, today: date) -> dict | None:
+    """Maybe pay off the whole loan today (only borrowers who are not behind)."""
+    if loan["next_due_date"] < today:
+        return None
+    chance = EARLY_PAYOFF_CHANCE[loan["escrow_account_id"] is not None]
+    if rng_for(seed, "payoff", loan["loan_id"], today).random() >= chance:
+        return None
+    # Interest owed since the last due date: the balance x the yearly rate x days / 365.
+    last_due = add_months(loan["next_due_date"], -1)
+    days = max(0, (today - last_due).days)
+    interest = to_cents(loan["current_balance"] * loan["interest_rate"] * days / 365)
+    return payment_row(
+        seed,
+        loan,
+        today,
+        principal_amount=loan["current_balance"],
+        interest_amount=interest,
+        escrow_amount=Decimal(0),
+        late_fee_amount=Decimal(0),
+    )
+
+
+def apply_payment(loan: dict, payment: dict, today: date) -> None:
+    """Reduce the balance; move on to the next installment, or close the loan if fully paid."""
+    loan["current_balance"] -= payment["principal_amount"]
+    if loan["current_balance"] == 0:
+        loan.update(status="paid_off", closed_date=today, next_due_date=None)
+    else:
+        loan["next_due_date"] = add_months(loan["next_due_date"], 1)
+
+
+# ---------- other events ----------
+
+
+def escrow_bills(conn: psycopg.Connection, seed: int, day: date) -> list[dict]:
+    """Yearly tax + insurance for active mortgages whose anniversary month starts today.
+
+    The bill is about 12 months of escrow, but taxes and insurance change: -5 % to +15 %.
+    A bill bigger than what was saved pushes the pot below zero (an escrow shortage).
+    """
+    accounts = conn.execute(
+        """
+        select e.escrow_account_id, e.monthly_amount
+        from lending.escrow_accounts e join lending.loans l using (loan_id)
+        where l.status = 'active'
+          and extract(month from l.origination_date) = %s
+          and l.origination_date < %s
+        order by e.escrow_account_id
+        """,
+        (day.month, day.replace(day=1)),
+    ).fetchall()
+    rows = []
+    for account_id, monthly in accounts:
+        change = Decimal(
+            str(round(rng_for(seed, "escrow-bill", account_id, day).uniform(-0.05, 0.15), 3))
+        )
+        yearly = to_cents(monthly * 12 * (1 + change))
+        tax = to_cents(yearly * PROPERTY_TAX_SHARE)
+        for kind, amount in [("property_tax", tax), ("homeowners_insurance", yearly - tax)]:
+            rows.append(
+                {
+                    "escrow_account_id": account_id,
+                    "disbursement_date": day,
+                    "disbursement_type": kind,
+                    "amount": amount,
+                    "created_at": at_nine_am(day),
+                }
+            )
+    return rows
+
+
+def originate_loans(conn: psycopg.Connection, seed: int, day: date):
+    """Today's new borrowers, their loans, and escrow accounts for the mortgages."""
+    rng = rng_for(seed, "new-loans", day)
+    fake = faker_for(rng)
+    next_borrower, next_loan, next_escrow = conn.execute(
+        "select (select coalesce(max(borrower_id), 0) + 1 from lending.borrowers),"
+        " (select coalesce(max(loan_id), 0) + 1 from lending.loans),"
+        " (select coalesce(max(escrow_account_id), 0) + 1 from lending.escrow_accounts)"
+    ).fetchone()
+
+    borrowers, loans, escrows = [], [], []
+    for i in range(rng.randint(*NEW_LOANS_PER_DAY)):
+        borrower = make_borrower(rng, fake, next_borrower + i, as_of=day)
+        loan = make_loan(rng, next_loan + i, borrower, day)
+        borrowers.append(borrower)
+        loans.append(loan)
+        if PRODUCTS[loan["product_code"]].has_escrow:
+            escrows.append(make_escrow_account(rng, next_escrow + len(escrows), loan))
+    return borrowers, loans, escrows
 
 
 def delinquency_row(loan: dict, today: date) -> dict:
@@ -145,7 +275,7 @@ def delinquency_row(loan: dict, today: date) -> dict:
 
 ACTIVE_LOANS = """
     select l.loan_id, l.interest_rate, l.monthly_payment, l.current_balance, l.term_months,
-           l.first_payment_date, l.next_due_date, b.credit_score,
+           l.first_payment_date, l.next_due_date, l.status, l.closed_date, b.credit_score,
            e.escrow_account_id, e.monthly_amount as escrow_monthly
     from lending.loans l
     join lending.borrowers b using (borrower_id)
@@ -176,58 +306,80 @@ def run_day(
     now = at_nine_am(day)
     with conn.transaction():
         loans = conn.cursor(row_factory=dict_row).execute(ACTIVE_LOANS).fetchall()
-        payments, loan_updates, escrow_updates = [], [], []
+        escrow_change = defaultdict(Decimal)  # escrow_account_id -> money in (+) or out (-)
+        payments, changed_loans = [], []
+
+        # 1. Escrow bills
+        disbursements = escrow_bills(conn, seed, day) if is_first_business_day_of_month(day) else []
+        for row in disbursements:
+            escrow_change[row["escrow_account_id"]] -= row["amount"]
+        summary.escrow_bills = len({row["escrow_account_id"] for row in disbursements})
 
         for loan in loans:
-            payer = payer_type(seed, loan["loan_id"], loan["credit_score"])
-            planned = planned_payment_date(seed, loan["loan_id"], loan["next_due_date"], payer)
-            if planned is None or planned > day:
-                continue  # no payment from this borrower today
+            # 2. Regular payment, or 3. early payoff
+            payment = installment_payment(seed, loan, day)
+            is_early_payoff = False
+            if payment is None:
+                payment = early_payoff(seed, loan, day)
+                is_early_payoff = payment is not None
+            if payment:
+                summary.payments += 1
+                summary.collected += payment["amount"]
+                # A due date on a weekend moves to the next business day, like at real lenders.
+                summary.late_payments += day > first_business_day(loan["next_due_date"])
+                summary.late_fees += payment["late_fee_amount"] > 0
+                summary.early_payoffs += is_early_payoff
+                apply_payment(loan, payment, day)
+                summary.paid_off += loan["status"] == "paid_off"
+                payments.append(payment)
+                changed_loans.append(loan)
+                if loan["escrow_account_id"]:
+                    escrow_change[loan["escrow_account_id"]] += payment["escrow_amount"]
 
-            payment = make_payment(seed, loan, day)
-            payments.append(payment)
-            summary.payments += 1
-            summary.collected += payment["amount"]
-            # A due date on a weekend moves to the next business day, like at real lenders.
-            summary.late_payments += day > first_business_day(loan["next_due_date"])
-            summary.late_fees += payment["late_fee_amount"] > 0
+            # 4. Charge-off
+            elif (day - loan["next_due_date"]).days >= CHARGE_OFF_AFTER_DAYS:
+                loan.update(status="charged_off", closed_date=day, next_due_date=None)
+                summary.charge_offs += 1
+                changed_loans.append(loan)
 
-            # Update the loan in memory too, so today's delinquency row sees the payment.
-            loan["current_balance"] -= payment["principal_amount"]
-            if loan["current_balance"] == 0:
-                status, closed, loan["next_due_date"] = "paid_off", day, None
-                summary.paid_off += 1
-            else:
-                status, closed = "active", None
-                loan["next_due_date"] = add_months(loan["next_due_date"], 1)
-            loan_updates.append(
-                (
-                    loan["current_balance"],
-                    loan["next_due_date"],
-                    status,
-                    closed,
-                    now,
-                    loan["loan_id"],
-                )
-            )
-            if loan["escrow_account_id"]:
-                escrow_updates.append((payment["escrow_amount"], now, loan["escrow_account_id"]))
+        # 5. New loans
+        new_borrowers, new_loans, new_escrows = originate_loans(conn, seed, day)
+        summary.new_loans = len(new_loans)
 
-        delinquency = [delinquency_row(loan, day) for loan in loans if loan["next_due_date"]]
+        # 6. Delinquency, for every loan still active at the end of the day
+        still_active = [loan for loan in loans if loan["status"] == "active"]
+        delinquency = [delinquency_row(loan, day) for loan in still_active]
+        delinquency += [delinquency_row(loan | {"escrow_monthly": None}, day) for loan in new_loans]
         summary.loans_30_plus_days_late = sum(row["days_past_due"] >= 30 for row in delinquency)
 
+        # Write everything
         insert_rows(conn, "payments", payments)
+        insert_rows(conn, "escrow_disbursements", disbursements)
         with conn.cursor() as cur:
             cur.executemany(
                 "update lending.loans set current_balance = %s, next_due_date = %s, status = %s,"
                 " closed_date = %s, updated_at = %s where loan_id = %s",
-                loan_updates,
+                [
+                    (
+                        loan["current_balance"],
+                        loan["next_due_date"],
+                        loan["status"],
+                        loan["closed_date"],
+                        now,
+                        loan["loan_id"],
+                    )
+                    for loan in changed_loans
+                ],
             )
             cur.executemany(
                 "update lending.escrow_accounts set balance = balance + %s, updated_at = %s"
                 " where escrow_account_id = %s",
-                escrow_updates,
+                [(change, now, account_id) for account_id, change in escrow_change.items()],
             )
+        insert_rows(conn, "borrowers", new_borrowers)
+        insert_rows(conn, "loans", new_loans)
+        insert_rows(conn, "escrow_accounts", new_escrows)
+        advance_id_counters(conn)
         insert_rows(conn, "loan_delinquency_daily", delinquency)
     return summary
 
@@ -243,19 +395,28 @@ def run_days(
     return summaries
 
 
+COLUMNS = [
+    ("payments", "payments"),
+    ("late", "late_payments"),
+    ("fees", "late_fees"),
+    ("payoffs", "early_payoffs"),
+    ("chg-off", "charge_offs"),
+    ("new", "new_loans"),
+    ("bills", "escrow_bills"),
+    ("30+late", "loans_30_plus_days_late"),
+]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--days", type=int, default=1, help="how many business days to run")
     parser.add_argument("--seed", type=int, default=settings.SEED)
     args = parser.parse_args(argv)
 
-    print(f"{'day':<12}{'payments':>9}{'late':>6}{'fees':>6}{'paid off':>9}{'30+ late':>9}")
+    print(f"{'day':<12}" + "".join(f"{title:>9}" for title, _ in COLUMNS))
     with connect(autocommit=True) as conn:
         for s in run_days(conn, args.days, args.seed):
-            print(
-                f"{s.day!s:<12}{s.payments:>9}{s.late_payments:>6}{s.late_fees:>6}"
-                f"{s.paid_off:>9}{s.loans_30_plus_days_late:>9}"
-            )
+            print(f"{s.day!s:<12}" + "".join(f"{getattr(s, field):>9}" for _, field in COLUMNS))
     return 0
 
 

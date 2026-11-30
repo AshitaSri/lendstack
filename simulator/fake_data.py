@@ -49,6 +49,7 @@ PRODUCTS = {
 }
 
 EIGHTH_OF_A_PERCENT = Decimal("0.00125")  # lenders quote rates in steps of 1/8 %
+ESCROW_CUSHION_MONTHS = 2  # lenders keep ~2 extra months in escrow as a safety buffer
 
 
 def at_nine_am(day: date) -> datetime:
@@ -153,11 +154,12 @@ def make_escrow_account(rng: random.Random, escrow_account_id: int, loan: dict) 
     """Monthly escrow = (property tax ~1.1 % + insurance ~0.35 % of home value) / 12."""
     home_value = loan["principal_amount"] / Decimal("0.8")  # assume a 20 % down payment
     yearly_rate = Decimal(str(round(rng.uniform(0.008, 0.022), 4)))  # tax + insurance together
+    monthly = to_cents(home_value * yearly_rate / 12)
     return {
         "escrow_account_id": escrow_account_id,
         "loan_id": loan["loan_id"],
-        "monthly_amount": to_cents(home_value * yearly_rate / 12),
-        "balance": Decimal(0),
+        "monthly_amount": monthly,
+        "balance": monthly * ESCROW_CUSHION_MONTHS,  # cushion collected when the loan closes
         "created_at": loan["created_at"],
         "updated_at": loan["created_at"],
     }

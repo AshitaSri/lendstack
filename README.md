@@ -98,6 +98,7 @@ the decision, the alternatives, and what it costs us.
 | [0003](docs/adr/0003-plain-sql-migrations.md) | Plain SQL migration files with a small Python runner |
 
 The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
+How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).
 
 ## 6. Run it locally
 
@@ -108,6 +109,8 @@ The lending database's tables and rules: [docs/data-model.md](docs/data-model.md
 make install     # Python 3.12 env + git pre-commit hooks
 make up          # create .env with random secrets, start the stack, wait until healthy
 make db-migrate  # create/upgrade the lending tables in Postgres
+make sim-init    # load the starting loan book (1,000 loans)
+make sim-run days=30  # simulate 30 business days
 make check       # lint + tests (exactly what CI runs)
 make stop        # stop containers and free memory (data is kept)
 ```

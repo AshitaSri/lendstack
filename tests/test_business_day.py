@@ -1,12 +1,14 @@
 """Tests for the business-day simulator (payments + delinquency)."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
 from simulator.business_day import (
+    CHARGE_OFF_AFTER_DAYS,
     delinquency_row,
+    is_first_business_day_of_month,
     next_business_day,
     payer_type,
     planned_payment_date,
@@ -28,6 +30,11 @@ FINGERPRINT = """
             from lending.loan_delinquency_daily
         union all
         select concat_ws(',', loan_id, current_balance, next_due_date, status) from lending.loans
+        union all
+        select concat_ws(',', escrow_account_id, disbursement_date, disbursement_type, amount)
+            from lending.escrow_disbursements
+        union all
+        select concat_ws(',', borrower_id, ssn, credit_score) from lending.borrowers
     ) t
 """
 
@@ -95,15 +102,27 @@ def test_balances_drop_by_exactly_the_principal_paid(after_30_days):
     paid = dict(
         conn.execute("select loan_id, sum(principal_amount) from lending.payments group by 1")
     )
-    for loan_id, balance in conn.execute("select loan_id, current_balance from lending.loans"):
-        assert opening["loans"][loan_id] - paid.get(loan_id, 0) == balance
+    loans = conn.execute("select loan_id, principal_amount, current_balance from lending.loans")
+    for loan_id, principal, balance in loans:
+        start = opening["loans"].get(loan_id, principal)  # new loans start at their principal
+        assert start - paid.get(loan_id, 0) == balance
 
 
-def test_escrow_grows_by_exactly_the_escrow_paid(after_30_days):
+def test_escrow_changes_by_exactly_money_in_minus_bills_out(after_30_days):
     conn, opening, _ = after_30_days
-    paid = dict(conn.execute("select loan_id, sum(escrow_amount) from lending.payments group by 1"))
-    for loan_id, balance in conn.execute("select loan_id, balance from lending.escrow_accounts"):
-        assert opening["escrow"][loan_id] + paid.get(loan_id, 0) == balance
+    paid_in = dict(
+        conn.execute("select loan_id, sum(escrow_amount) from lending.payments group by 1")
+    )
+    paid_out = dict(
+        conn.execute(
+            "select e.loan_id, sum(d.amount) from lending.escrow_disbursements d"
+            " join lending.escrow_accounts e using (escrow_account_id) group by 1"
+        )
+    )
+    accounts = conn.execute("select loan_id, monthly_amount, balance from lending.escrow_accounts")
+    for loan_id, monthly, balance in accounts:
+        start = opening["escrow"].get(loan_id, monthly * 2)  # new accounts start with the cushion
+        assert start + paid_in.get(loan_id, 0) - paid_out.get(loan_id, 0) == balance
 
 
 def test_each_installment_is_paid_at_most_once(after_30_days):
@@ -172,3 +191,76 @@ def test_a_monday_payment_for_a_sunday_due_date_is_not_late(after_30_days):
         " where payment_date = '2026-02-02' and due_date = '2026-01-01'"
     ).fetchone()
     assert feb_2.payments > feb_2.late_payments == january_paid_feb_2
+
+
+# ---------- loans arriving and leaving ----------
+
+
+def test_new_loans_arrive_every_day(after_30_days):
+    conn, _, summaries = after_30_days
+    per_day = dict(
+        conn.execute(
+            "select origination_date, count(*) from lending.loans"
+            " where origination_date >= %s group by 1",
+            (START,),
+        )
+    )
+    assert [per_day.get(s.day, 0) for s in summaries] == [s.new_loans for s in summaries]
+    assert all(2 <= s.new_loans <= 8 for s in summaries)
+
+
+def test_paid_off_loans_owe_nothing_and_get_no_more_payments(after_30_days):
+    conn, _, summaries = after_30_days
+    assert sum(s.early_payoffs for s in summaries) > 0
+    (wrong,) = conn.execute(
+        "select count(*) from lending.loans l where status = 'paid_off'"
+        " and (current_balance <> 0 or exists (select 1 from lending.payments p"
+        "      where p.loan_id = l.loan_id and p.payment_date > l.closed_date))"
+    ).fetchone()
+    assert wrong == 0
+
+
+def test_escrow_bills_only_on_the_first_business_day_of_a_month(after_30_days):
+    conn, _, _ = after_30_days
+    rows = conn.execute("select distinct disbursement_date from lending.escrow_disbursements")
+    days = [d for (d,) in rows]
+    assert days and all(is_first_business_day_of_month(d) for d in days)
+    # Each bill goes to a mortgage whose anniversary month it is.
+    (wrong_month,) = conn.execute(
+        "select count(*) from lending.escrow_disbursements d"
+        " join lending.escrow_accounts e using (escrow_account_id)"
+        " join lending.loans l using (loan_id)"
+        " where extract(month from l.origination_date) <> extract(month from d.disbursement_date)"
+    ).fetchone()
+    assert wrong_month == 0
+
+
+def test_a_loan_120_days_behind_is_charged_off(bank):
+    # Find a borrower the seed says will NOT pay an installment that is 130 days overdue
+    # (someone who pays would catch up a month, and must not be written off).
+    overdue_since = START - timedelta(days=CHARGE_OFF_AFTER_DAYS + 10)
+    scores = dict(
+        bank.execute(
+            "select loan_id, credit_score from lending.loans join lending.borrowers"
+            " using (borrower_id)"
+        )
+    )
+    loan_id = next(
+        loan
+        for loan, score in sorted(scores.items())
+        if planned_payment_date(SEED, loan, overdue_since, payer_type(SEED, loan, score)) is None
+    )
+    bank.execute(
+        "update lending.loans set next_due_date = %s where loan_id = %s", (overdue_since, loan_id)
+    )
+
+    summary = run_day(bank, START, SEED, START)
+
+    status, closed = bank.execute(
+        "select status, closed_date from lending.loans where loan_id = %s", (loan_id,)
+    ).fetchone()
+    (rows_today,) = bank.execute(
+        "select count(*) from lending.loan_delinquency_daily where loan_id = %s", (loan_id,)
+    ).fetchone()
+    assert (status, closed, rows_today) == ("charged_off", START, 0)
+    assert summary.charge_offs == 1

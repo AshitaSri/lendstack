@@ -35,3 +35,20 @@ def insert_rows(conn: psycopg.Connection, table: str, rows: list[dict]) -> None:
     )
     with conn.cursor() as cur:
         cur.executemany(query, [[row[c] for c in columns] for row in rows])
+
+
+ID_COLUMNS = {
+    "borrowers": "borrower_id",
+    "loans": "loan_id",
+    "escrow_accounts": "escrow_account_id",
+}
+
+
+def advance_id_counters(conn: psycopg.Connection) -> None:
+    """The simulator chooses its own IDs. Move each ID counter past them, so a row inserted
+    later WITHOUT an ID gets a fresh one instead of clashing with an existing ID."""
+    for table, column in ID_COLUMNS.items():
+        conn.execute(
+            f"select setval(pg_get_serial_sequence('lending.{table}', '{column}'),"
+            f" (select coalesce(max({column}), 1) from lending.{table}))"
+        )
