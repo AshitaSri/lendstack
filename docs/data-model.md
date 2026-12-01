@@ -81,6 +81,13 @@ erDiagram
 | **`loans.next_due_date` added by migration `0003`, not by editing `0001`** | `0001` had already run on every database. The new migration adds the column and backfills it for existing loans (verified: 0 differences vs. the Python calculation on 1,000 loans). |
 | **Money as `numeric(12, 2)`** | Exact decimal arithmetic. Floats would make cents drift. |
 
+## The answer key (`sim_truth` schema)
+
+`sim_truth.injected_events` logs every deliberate mistake and every address change the
+simulator makes (see [simulator.md](simulator.md)). It is **not company data**: pipelines must
+never read it. Migration `0004` also made `borrowers.email` and `borrowers.phone` nullable,
+because real onboarding systems let records through without them.
+
 ## Known simplifications (on purpose, for now)
 
 - One borrower per loan (no co-borrowers).

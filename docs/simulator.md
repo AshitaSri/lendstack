@@ -7,7 +7,8 @@ platform has realistic data to ingest. All data is synthetic.
 ```bash
 make up s=postgres
 make sim-init            # load the starting loan book (1,000 existing loans)
-make sim-run days=30     # simulate the next 30 business days
+make sim-run days=30     # simulate the next 30 business days (with deliberate mess)
+make sim-run days=30 clean=1   # ...without the mess
 make sim-reset           # wipe everything and load the starting book again
 ```
 
@@ -42,6 +43,21 @@ Rules: days run in order, each exactly once, each in one transaction. Weekends a
 date that falls on a weekend moves to the next business day when deciding whether a payment
 is late.
 
+## Deliberate mess and the answer key
+
+Real source data is messy, so by default the simulator makes realistic mistakes on purpose,
+and logs each one to an **answer key**, `sim_truth.injected_events`, so data-quality checks
+can be scored later ([ADR 0004](adr/0004-deliberate-mess-with-an-answer-key.md)).
+
+| Kind | What happens | Rate |
+|---|---|---|
+| `duplicate_payment` | The same payment row is written twice (same `external_ref`); the balance moves once | 0.5 % of payments |
+| `late_arriving_payment` | Paid 1–3 business days ago, recorded today: `payment_date` < `created_at` | 3 % of payments |
+| `missing_email` / `missing_phone` | A new borrower saved without it | 2 % each |
+| `address_change` | A borrower moves (normal business, in clean mode too) | ~1 % of borrowers a month |
+
+Pipelines must never read `sim_truth`; only tests and scoring code do.
+
 ## 30 days with the default seed (2026-01-01 → 2026-02-11)
 
 | | |
@@ -52,6 +68,7 @@ is late.
 | On time or early / within grace / late fee | ~68 % / ~28 % / ~4 % |
 | Loans 30+ days past due at the end | ~2.5 % |
 | Escrow accounts in shortage | ~1.3 % |
+| Mess injected (answer key) | 9 duplicate payments, 52 late-arriving payments, 3 missing contact fields, 18 address changes |
 
 ## Known simplifications (on purpose, for v1)
 
@@ -59,4 +76,4 @@ is late.
 - Struggling borrowers who skip an installment never catch up, so they head to charge-off.
 - Paying off early leaves the escrow pot as it is (real lenders refund it).
 - Adjustable-rate loans keep their starting rate (linking them to FRED rates comes later).
-- The data is **clean**: messy data (duplicates, nulls, late-arriving rows) is the next step.
+- Format-level mess (a messy processor CSV file, broken files) comes next.

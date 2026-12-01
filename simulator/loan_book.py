@@ -33,12 +33,13 @@ from simulator.fake_data import (
 
 # Every table the simulator writes to (loan_products is fixed reference data, so it stays).
 SIMULATED_TABLES = [
-    "loan_delinquency_daily",
-    "payments",
-    "escrow_disbursements",
-    "escrow_accounts",
-    "loans",
-    "borrowers",
+    "lending.loan_delinquency_daily",
+    "lending.payments",
+    "lending.escrow_disbursements",
+    "lending.escrow_accounts",
+    "lending.loans",
+    "lending.borrowers",
+    "sim_truth.injected_events",
 ]
 
 
@@ -115,7 +116,7 @@ def build_loan_book(
 
 def reset(conn: psycopg.Connection) -> None:
     """Delete all simulated data (keeps the tables and the product list)."""
-    tables = ", ".join(f"lending.{t}" for t in SIMULATED_TABLES)
+    tables = ", ".join(SIMULATED_TABLES)
     conn.execute(f"truncate {tables} restart identity")
 
 

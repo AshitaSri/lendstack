@@ -23,12 +23,15 @@ def connect(dbname: str | None = None, **kwargs) -> psycopg.Connection:
     )
 
 
-def insert_rows(conn: psycopg.Connection, table: str, rows: list[dict]) -> None:
-    """Insert dicts into lending.<table>. All rows must have the same keys (= column names)."""
+def insert_rows(
+    conn: psycopg.Connection, table: str, rows: list[dict], schema: str = "lending"
+) -> None:
+    """Insert dicts into <schema>.<table>. All rows must have the same keys (= column names)."""
     if not rows:
         return
     columns = list(rows[0])
-    query = sql.SQL("insert into lending.{} ({}) values ({})").format(
+    query = sql.SQL("insert into {}.{} ({}) values ({})").format(
+        sql.Identifier(schema),
         sql.Identifier(table),
         sql.SQL(", ").join(map(sql.Identifier, columns)),
         sql.SQL(", ").join(sql.Placeholder() * len(columns)),

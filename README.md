@@ -96,6 +96,7 @@ the decision, the alternatives, and what it costs us.
 | [0001](docs/adr/0001-one-uv-project-for-the-monorepo.md) | One uv project for the whole monorepo |
 | [0002](docs/adr/0002-local-stack-on-a-4gb-docker-budget.md) | Local stack on a 4 GB Docker budget; RustFS instead of MinIO |
 | [0003](docs/adr/0003-plain-sql-migrations.md) | Plain SQL migration files with a small Python runner |
+| [0004](docs/adr/0004-deliberate-mess-with-an-answer-key.md) | Deliberately messy source data, with an answer key |
 
 The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
 How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).

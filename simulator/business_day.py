@@ -27,7 +27,7 @@ from decimal import Decimal
 import psycopg
 from psycopg.rows import dict_row
 
-from simulator import settings
+from simulator import mess, settings
 from simulator.amortization import split_payment, to_cents
 from simulator.db import advance_id_counters, connect, insert_rows
 from simulator.fake_data import (
@@ -65,6 +65,11 @@ class DaySummary:
     escrow_bills: int = 0
     collected: Decimal = Decimal(0)
     loans_30_plus_days_late: int = 0
+    address_changes: int = 0
+    # deliberate mess (only when messy=True)
+    duplicate_payments: int = 0
+    late_arriving_payments: int = 0
+    missing_contact_fields: int = 0
 
 
 # ---------- calendar ----------
@@ -79,6 +84,14 @@ def next_business_day(day: date) -> date:
 
 def first_business_day(start: date) -> date:
     return start if start.weekday() < 5 else next_business_day(start)
+
+
+def business_days_before(day: date, n: int) -> date:
+    for _ in range(n):
+        day -= timedelta(days=1)
+        while day.weekday() >= 5:
+            day -= timedelta(days=1)
+    return day
 
 
 def is_first_business_day_of_month(day: date) -> bool:
@@ -120,13 +133,16 @@ def planned_payment_date(seed: int, loan_id: int, due: date, payer: str) -> date
 # ---------- payments ----------
 
 
-def payment_row(seed: int, loan: dict, today: date, **amounts: Decimal) -> dict:
+def payment_row(
+    seed: int, loan: dict, today: date, paid_on: date | None = None, **amounts: Decimal
+) -> dict:
+    """A payment recorded today (created_at). paid_on = when the money was actually paid."""
     rng = rng_for(seed, "payment", loan["loan_id"], loan["next_due_date"])
     return {
         "loan_id": loan["loan_id"],
         "external_ref": f"TXN-{rng.getrandbits(48):012x}",
         "due_date": loan["next_due_date"],
-        "payment_date": today,
+        "payment_date": paid_on or today,
         "payment_method": rng.choices(list(PAYMENT_METHODS), list(PAYMENT_METHODS.values()))[0],
         "amount": sum(amounts.values()),
         **amounts,
@@ -134,12 +150,18 @@ def payment_row(seed: int, loan: dict, today: date, **amounts: Decimal) -> dict:
     }
 
 
-def installment_payment(seed: int, loan: dict, today: date) -> dict | None:
-    """Today's payment of the next installment, or None if the borrower doesn't pay today."""
+def installment_payment(seed: int, loan: dict, today: date, messy: bool = False) -> dict | None:
+    """The installment payment that reaches the bank today, or None.
+
+    Messy mode: a few payments arrive late, i.e. they were paid 1-3 business days ago but are
+    only recorded today. Their payment_date is the real (earlier) date; created_at is today.
+    """
     payer = payer_type(seed, loan["loan_id"], loan["credit_score"])
     planned = planned_payment_date(seed, loan["loan_id"], loan["next_due_date"], payer)
     if planned is None or planned > today:
         return None
+    delay = mess.arrival_delay(seed, loan["loan_id"], loan["next_due_date"]) if messy else 0
+    paid_on = business_days_before(today, delay)
 
     installment_number = months_between(loan["first_payment_date"], loan["next_due_date"]) + 1
     interest, principal = split_payment(
@@ -148,7 +170,7 @@ def installment_payment(seed: int, loan: dict, today: date) -> dict | None:
         loan["monthly_payment"],
         is_final=installment_number >= loan["term_months"],
     )
-    days_late = (today - loan["next_due_date"]).days
+    days_late = (paid_on - loan["next_due_date"]).days  # judged on when it was actually paid
     late_fee = Decimal(0)
     if days_late > LATE_FEE_AFTER_DAYS:
         late_fee = to_cents(loan["monthly_payment"] * LATE_FEE_RATE)
@@ -156,6 +178,7 @@ def installment_payment(seed: int, loan: dict, today: date) -> dict | None:
         seed,
         loan,
         today,
+        paid_on,
         principal_amount=principal,
         interest_amount=interest,
         escrow_amount=loan["escrow_monthly"] or Decimal(0),
@@ -295,9 +318,17 @@ def expected_next_day(conn: psycopg.Connection, start_date: date) -> date:
 
 
 def run_day(
-    conn: psycopg.Connection, day: date, seed: int = settings.SEED, start_date=settings.START_DATE
+    conn: psycopg.Connection,
+    day: date,
+    seed: int = settings.SEED,
+    start_date: date = settings.START_DATE,
+    messy: bool = False,
 ) -> DaySummary:
-    """Simulate `day` in one transaction. Days must be run in order, each exactly once."""
+    """Simulate `day` in one transaction. Days must be run in order, each exactly once.
+
+    messy=True adds deliberate, realistic mistakes (see simulator/mess.py). Every mistake and
+    every address change is written to the answer key, sim_truth.injected_events.
+    """
     expected = expected_next_day(conn, start_date)
     if day != expected:
         raise RuntimeError(f"The next day to simulate is {expected}, not {day}.")
@@ -307,7 +338,7 @@ def run_day(
     with conn.transaction():
         loans = conn.cursor(row_factory=dict_row).execute(ACTIVE_LOANS).fetchall()
         escrow_change = defaultdict(Decimal)  # escrow_account_id -> money in (+) or out (-)
-        payments, changed_loans = [], []
+        payments, changed_loans, truth = [], [], []
 
         # 1. Escrow bills
         disbursements = escrow_bills(conn, seed, day) if is_first_business_day_of_month(day) else []
@@ -317,7 +348,7 @@ def run_day(
 
         for loan in loans:
             # 2. Regular payment, or 3. early payoff
-            payment = installment_payment(seed, loan, day)
+            payment = installment_payment(seed, loan, day, messy)
             is_early_payoff = False
             if payment is None:
                 payment = early_payoff(seed, loan, day)
@@ -326,13 +357,34 @@ def run_day(
                 summary.payments += 1
                 summary.collected += payment["amount"]
                 # A due date on a weekend moves to the next business day, like at real lenders.
-                summary.late_payments += day > first_business_day(loan["next_due_date"])
+                late = payment["payment_date"] > first_business_day(loan["next_due_date"])
+                summary.late_payments += late
                 summary.late_fees += payment["late_fee_amount"] > 0
                 summary.early_payoffs += is_early_payoff
                 apply_payment(loan, payment, day)
                 summary.paid_off += loan["status"] == "paid_off"
                 payments.append(payment)
                 changed_loans.append(loan)
+                if payment["payment_date"] < day:  # late-arriving (messy mode only)
+                    summary.late_arriving_payments += 1
+                    truth.append(
+                        mess.truth_row(
+                            day,
+                            "late_arriving_payment",
+                            "payments",
+                            payment["external_ref"],
+                            payment_date=payment["payment_date"],
+                            recorded_on=day,
+                        )
+                    )
+                if messy and mess.is_duplicated(seed, payment["external_ref"]):
+                    payments.append(dict(payment))  # same row again; the balance moves once
+                    summary.duplicate_payments += 1
+                    truth.append(
+                        mess.truth_row(
+                            day, "duplicate_payment", "payments", payment["external_ref"]
+                        )
+                    )
                 if loan["escrow_account_id"]:
                     escrow_change[loan["escrow_account_id"]] += payment["escrow_amount"]
 
@@ -342,9 +394,31 @@ def run_day(
                 summary.charge_offs += 1
                 changed_loans.append(loan)
 
-        # 5. New loans
+        # 5. New loans (messy mode: some new borrowers are saved without an email or phone)
         new_borrowers, new_loans, new_escrows = originate_loans(conn, seed, day)
         summary.new_loans = len(new_loans)
+        for borrower in new_borrowers if messy else []:
+            for field in mess.drop_contact_info(seed, borrower):
+                summary.missing_contact_fields += 1
+                truth.append(
+                    mess.truth_row(day, f"missing_{field}", "borrowers", borrower["borrower_id"])
+                )
+
+        # Address changes: some existing borrowers move (normal business, in both modes)
+        movers = []
+        borrower_ids = conn.execute(
+            "select distinct borrower_id from lending.loans where status = 'active' order by 1"
+        ).fetchall()
+        for (borrower_id,) in borrower_ids:
+            address = mess.new_address(seed, borrower_id, day)
+            if address:
+                movers.append({**address, "updated_at": now, "borrower_id": borrower_id})
+                truth.append(
+                    mess.truth_row(
+                        day, "address_change", "borrowers", borrower_id, fields=",".join(address)
+                    )
+                )
+        summary.address_changes = len(movers)
 
         # 6. Delinquency, for every loan still active at the end of the day
         still_active = [loan for loan in loans if loan["status"] == "active"]
@@ -376,22 +450,33 @@ def run_day(
                 " where escrow_account_id = %s",
                 [(change, now, account_id) for account_id, change in escrow_change.items()],
             )
+            cur.executemany(
+                "update lending.borrowers set address_line1 = %(address_line1)s, city = %(city)s,"
+                " state = %(state)s, postal_code = %(postal_code)s, updated_at = %(updated_at)s"
+                " where borrower_id = %(borrower_id)s",
+                movers,
+            )
         insert_rows(conn, "borrowers", new_borrowers)
         insert_rows(conn, "loans", new_loans)
         insert_rows(conn, "escrow_accounts", new_escrows)
         advance_id_counters(conn)
         insert_rows(conn, "loan_delinquency_daily", delinquency)
+        insert_rows(conn, "injected_events", truth, schema="sim_truth")
     return summary
 
 
 def run_days(
-    conn: psycopg.Connection, n_days: int, seed: int = settings.SEED, start_date=settings.START_DATE
+    conn: psycopg.Connection,
+    n_days: int,
+    seed: int = settings.SEED,
+    start_date: date = settings.START_DATE,
+    messy: bool = False,
 ) -> list[DaySummary]:
     """Simulate the next `n_days` business days after the last one already simulated."""
     summaries = []
     for _ in range(n_days):
         day = expected_next_day(conn, start_date)
-        summaries.append(run_day(conn, day, seed, start_date))
+        summaries.append(run_day(conn, day, seed, start_date, messy))
     return summaries
 
 
@@ -404,6 +489,10 @@ COLUMNS = [
     ("new", "new_loans"),
     ("bills", "escrow_bills"),
     ("30+late", "loans_30_plus_days_late"),
+    ("moved", "address_changes"),
+    ("dupes", "duplicate_payments"),
+    ("late-in", "late_arriving_payments"),
+    ("no-info", "missing_contact_fields"),
 ]
 
 
@@ -411,11 +500,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--days", type=int, default=1, help="how many business days to run")
     parser.add_argument("--seed", type=int, default=settings.SEED)
+    parser.add_argument("--clean", action="store_true", help="no deliberate mess")
     args = parser.parse_args(argv)
 
     print(f"{'day':<12}" + "".join(f"{title:>9}" for title, _ in COLUMNS))
     with connect(autocommit=True) as conn:
-        for s in run_days(conn, args.days, args.seed):
+        days = run_days(conn, args.days, args.seed, messy=not args.clean)
+        for s in days:
             print(f"{s.day!s:<12}" + "".join(f"{getattr(s, field):>9}" for _, field in COLUMNS))
     return 0
 
