@@ -27,10 +27,13 @@ from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
+from pymongo.database import Database
+from pymongo.errors import PyMongoError
 
 from simulator import mess, settings
 from simulator.amortization import split_payment, to_cents
 from simulator.db import advance_id_counters, connect, insert_rows
+from simulator.events import write_events
 from simulator.fake_data import (
     PRODUCTS,
     add_months,
@@ -41,6 +44,7 @@ from simulator.fake_data import (
     make_loan,
     rng_for,
 )
+from simulator.mongo import DB_NAME, connect_mongo
 from simulator.processor_file import write_processor_file
 
 LATE_FEE_AFTER_DAYS = 15
@@ -72,6 +76,7 @@ class DaySummary:
     duplicate_payments: int = 0
     late_arriving_payments: int = 0
     missing_contact_fields: int = 0
+    events: int = 0  # borrower activity events written to MongoDB
 
 
 # ---------- calendar ----------
@@ -474,18 +479,24 @@ def run_days(
     start_date: date = settings.START_DATE,
     messy: bool = False,
     processor_dir: Path | None = None,
+    mongo_db: Database | None = None,
 ) -> list[DaySummary]:
     """Simulate the next `n_days` business days after the last one already simulated.
 
-    With processor_dir, also write the payment processor's CSV file for each day, after the
-    day is committed (a file can't be part of a database transaction).
+    After each day is committed, optionally also write:
+    - processor_dir: the payment processor's CSV file for the day
+    - mongo_db: the day's borrower activity events in MongoDB
+    (Neither can be part of the Postgres transaction; both are safe to write again.)
     """
     summaries = []
     for _ in range(n_days):
         day = expected_next_day(conn, start_date)
-        summaries.append(run_day(conn, day, seed, start_date, messy))
+        summary = run_day(conn, day, seed, start_date, messy)
         if processor_dir:
             write_processor_file(conn, day, processor_dir, seed)
+        if mongo_db is not None:
+            summary.events = write_events(conn, mongo_db, day, seed)
+        summaries.append(summary)
     return summaries
 
 
@@ -502,6 +513,7 @@ COLUMNS = [
     ("dupes", "duplicate_payments"),
     ("late-in", "late_arriving_payments"),
     ("no-info", "missing_contact_fields"),
+    ("events", "events"),
 ]
 
 
@@ -512,10 +524,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clean", action="store_true", help="no deliberate mess")
     args = parser.parse_args(argv)
 
+    try:
+        mongo = connect_mongo(serverSelectionTimeoutMS=3000)
+        mongo.admin.command("ping")
+    except PyMongoError as exc:
+        raise SystemExit(
+            f"MongoDB is not reachable ({exc.__class__.__name__}).\n"
+            'Start it first:  make up s="postgres mongo"'
+        ) from exc
+
     print(f"{'day':<12}" + "".join(f"{title:>9}" for title, _ in COLUMNS))
-    with connect(autocommit=True) as conn:
+    with connect(autocommit=True) as conn, mongo:
         days = run_days(
-            conn, args.days, args.seed, messy=not args.clean, processor_dir=settings.PROCESSOR_DIR
+            conn,
+            args.days,
+            args.seed,
+            messy=not args.clean,
+            processor_dir=settings.PROCESSOR_DIR,
+            mongo_db=mongo[DB_NAME],
         )
         for s in days:
             print(f"{s.day!s:<12}" + "".join(f"{getattr(s, field):>9}" for _, field in COLUMNS))

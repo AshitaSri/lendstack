@@ -10,9 +10,11 @@ import uuid
 import psycopg
 import pytest
 from psycopg import sql
+from pymongo.errors import PyMongoError
 
 from simulator.db import connect
 from simulator.migrate import migrate
+from simulator.mongo import connect_mongo
 
 
 @pytest.fixture(scope="session")
@@ -45,3 +47,24 @@ def db(empty_db):
     """A throwaway database with all migrations applied."""
     migrate(empty_db)
     return empty_db
+
+
+@pytest.fixture(scope="session")
+def mongo_client():
+    try:
+        client = connect_mongo(serverSelectionTimeoutMS=2000)
+        client.admin.command("ping")
+    except (PyMongoError, RuntimeError) as exc:
+        if os.environ.get("REQUIRE_DB") == "1":
+            raise
+        pytest.skip(f"MongoDB not reachable ({exc.__class__.__name__}): run `make up s=mongo`")
+    yield client
+    client.close()
+
+
+@pytest.fixture
+def mongo_db(mongo_client):
+    """A brand-new MongoDB database, dropped again after the test."""
+    name = f"lendstack_test_{uuid.uuid4().hex[:8]}"
+    yield mongo_client[name]
+    mongo_client.drop_database(name)

@@ -33,9 +33,20 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U lendstack"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      mongo:
+        image: mongo:8.0.38-noble
+        env:
+          MONGO_INITDB_ROOT_USERNAME: lendstack
+          MONGO_INITDB_ROOT_PASSWORD: ci-only-throwaway
+        ports:
+          - 27018:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 12
 
     env:
       POSTGRES_PASSWORD: ci-only-throwaway
+      MONGO_ROOT_PASSWORD: ci-only-throwaway
       REQUIRE_DB: "1" # in CI, an unreachable database is a failure, never a silent skip
 
     steps:

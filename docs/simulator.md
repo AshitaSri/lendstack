@@ -5,7 +5,7 @@ The simulator plays the lending company. It writes into the lending database
 platform has realistic data to ingest. All data is synthetic.
 
 ```bash
-make up s=postgres
+make up s="postgres mongo"
 make sim-init            # load the starting loan book (1,000 existing loans)
 make sim-run days=30     # simulate the next 30 business days (with deliberate mess)
 make sim-run days=30 clean=1   # ...without the mess
@@ -82,6 +82,31 @@ Because the processor lists each payment once, a payment that **our** database h
 (`duplicate_payment`) shows up once in the file: reconciliation in Phase 2 will catch it.
 Rewriting a day's file (`python -m simulator.processor_file 2026-01-05`) gives the same file and
 the same answer-key rows.
+
+## Borrower activity events in MongoDB (`simulator/events.py`)
+
+After each business day, the simulator writes the day's customer activity to MongoDB
+(database `lendstack`, collection `borrower_events`). Each kind of event has **its own fields**,
+which is why it lives in a document database instead of a Postgres table:
+
+```js
+{ _id: "EVT-1f6561ba6041", event_type: "call", borrower_id: 729, loan_id: 729,
+  occurred_at: ISODate("2026-01-01T15:20:00Z"),
+  direction: "inbound", reason: "escrow_question", duration_minutes: 7 }
+```
+
+| Event | Rule | 30 days, seed 42 |
+|---|---|---|
+| `portal_login` (device, session_minutes) | 2 % of borrowers a day | 633 |
+| `email` payment_reminder | 5 days before a due date (earlier if that's a weekend) | 686 |
+| `email` late_notice | at 15, 30 and 60 days past due | 123 |
+| `call` inbound (reason, duration) | 0.2 %/day if up to date, 4 %/day if behind | 210 |
+| `call` outbound collections (outcome) | 15 %/day for loans 10+ days past due | 185 |
+| `profile_update` (fields_changed) | the borrower moved today | 18 |
+
+Events hold IDs only: never names, emails or phone numbers. Writing a day again replaces its
+events with identical ones. `make sim-run` needs Postgres **and** MongoDB:
+`make up s="postgres mongo"`.
 
 ## 30 days with the default seed (2026-01-01 → 2026-02-11)
 
