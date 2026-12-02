@@ -22,7 +22,7 @@ def to_bytes(size: str) -> int:
 
 
 def test_core_services_are_defined():
-    assert {"postgres", "rustfs", "airflow"} <= set(SERVICES)
+    assert {"postgres", "rustfs", "airflow", "mongo"} <= set(SERVICES)
 
 
 @pytest.mark.parametrize("name", SERVICES)

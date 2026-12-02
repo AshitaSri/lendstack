@@ -33,6 +33,8 @@ database, S3-compatible object storage for the lakehouse, and an orchestrator.
 7. **Pinned image versions** (no `:latest`), so the stack does not change under us. A test
    enforces this.
 
+**Update 2026-12-02:** MongoDB 8.0 added for borrower events (512 MB cap, WiredTiger cache 0.25 GB, the minimum). Caps now total 3.5 GB, exactly the test's budget, so the next service must come with a smaller cap elsewhere or run on its own. Laptop port 27018, because 27017 is often taken by a locally installed MongoDB.
+
 ## Alternatives considered
 
 | Option | Why not |

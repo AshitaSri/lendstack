@@ -3,7 +3,14 @@
 import base64
 import stat
 
-from infra.local.create_env import GENERATE, GENERATE_FERNET, REPO_ROOT, create_env, fill_secrets
+from infra.local.create_env import (
+    GENERATE,
+    GENERATE_FERNET,
+    REPO_ROOT,
+    add_missing_settings,
+    create_env,
+    fill_secrets,
+)
 
 TEMPLATE = """# a comment with = in it stays as is
 USERNAME=lendstack
@@ -69,3 +76,16 @@ def test_committed_env_example_holds_no_real_secrets():
     assert secret_keys, "expected some secret settings in .env.example"
     for key in secret_keys:
         assert values[key] in (GENERATE, GENERATE_FERNET), f"{key} must be a placeholder"
+
+
+def test_new_settings_are_added_without_touching_existing_ones(tmp_path):
+    example = tmp_path / ".env.example"
+    target = tmp_path / ".env"
+    target.write_text("PASSWORD=the-one-postgres-already-uses\n")
+    example.write_text("PASSWORD=__GENERATE__\nNEW_SERVICE_PASSWORD=__GENERATE__\n")
+
+    assert add_missing_settings(example, target) == ["NEW_SERVICE_PASSWORD"]
+    values = parse_env(target.read_text())
+    assert values["PASSWORD"] == "the-one-postgres-already-uses"
+    assert len(values["NEW_SERVICE_PASSWORD"]) >= 32
+    assert add_missing_settings(example, target) == []  # running again adds nothing

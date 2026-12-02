@@ -44,12 +44,39 @@ def create_env(example: Path, target: Path) -> bool:
     return True
 
 
+def env_keys(text: str) -> list[str]:
+    return [
+        line.split("=", 1)[0]
+        for line in text.splitlines()
+        if "=" in line and not line.lstrip().startswith("#")
+    ]
+
+
+def add_missing_settings(example: Path, target: Path) -> list[str]:
+    """Append settings that are in `example` but not yet in `target` (e.g. a newly added
+    service's password). Existing values are never changed. Returns the keys added."""
+    existing = set(env_keys(target.read_text()))
+    new_lines = [
+        line
+        for line in fill_secrets(example.read_text()).splitlines()
+        if "=" in line and not line.startswith("#") and line.split("=", 1)[0] not in existing
+    ]
+    if new_lines:
+        with target.open("a") as f:
+            f.write("\n# --- added later by `make env` ---\n" + "\n".join(new_lines) + "\n")
+    return [line.split("=", 1)[0] for line in new_lines]
+
+
 def main() -> int:
-    created = create_env(REPO_ROOT / ".env.example", REPO_ROOT / ".env")
-    if created:
+    target = REPO_ROOT / ".env"
+    if create_env(REPO_ROOT / ".env.example", target):
         print("Created .env with fresh random secrets (ignored by git).")
+        return 0
+    added = add_missing_settings(REPO_ROOT / ".env.example", target)
+    if added:
+        print("Added new settings to .env:", ", ".join(added))
     else:
-        print(".env already exists, left unchanged.")
+        print(".env is up to date.")
     return 0
 
 

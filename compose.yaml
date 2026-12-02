@@ -84,6 +84,28 @@ services:
       retries: 12
       start_period: 120s # first start runs Airflow's database migrations
 
+  # Document database: borrower activity events (calls, emails, portal logins).
+  mongo:
+    image: mongo:8.0.38-noble
+    # MongoDB's cache would take ~half the container's memory; keep it small.
+    command: ["--wiredTigerCacheSizeGB", "0.25"] # the minimum MongoDB allows
+    mem_limit: 512m
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+    ports:
+      # 27018 on the laptop (27017 is often taken by a locally installed MongoDB).
+      - "127.0.0.1:27018:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
 volumes:
   postgres-data:
   rustfs-data:
+  mongo-data:

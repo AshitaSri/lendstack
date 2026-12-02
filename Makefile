@@ -33,12 +33,12 @@ clean: ## Remove tool caches
 # ---------- Local stack (Docker Compose) ----------
 # Optional: pick services with s=..., e.g. `make up s=postgres` or `make logs s=airflow`.
 
-env: .env ## Create .env with random local secrets (never overwrites)
-
-.env:
+env: ## Create .env with random secrets, or add new settings (never changes existing ones)
 	uv run python infra/local/create_env.py
 
-up: .env ## Start the stack (or s=...) and wait until healthy
+.env: env
+
+up: env ## Start the stack (or s=...) and wait until healthy
 	docker compose up -d --wait --wait-timeout 300 $(s)
 	@echo ""
 	@echo "  Airflow UI      http://localhost:8080"
