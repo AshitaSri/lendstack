@@ -1,0 +1,121 @@
+"""FRED client tests. They use a PRETEND FRED (httpx.MockTransport): no internet, no API key."""
+
+from datetime import date
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from ingestion.fred import (
+    FIRST_DATE,
+    MAX_ATTEMPTS,
+    FredError,
+    fetch_observations,
+    parse_observations,
+    start_date,
+)
+
+FAKE_KEY = "fake-key-1234567890"
+ANSWER = {
+    "observations": [
+        {"date": "2026-01-01", "value": "6.91"},
+        {"date": "2026-01-08", "value": "."},  # FRED's way of saying "missing"
+    ]
+}
+
+
+def pretend_fred(*responses):
+    """A fake FRED that answers with `responses` in order. Records what it was asked."""
+    requests, answers = [], list(responses)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    return httpx.Client(transport=httpx.MockTransport(handler)), requests
+
+
+def ok():
+    return httpx.Response(200, json=ANSWER)
+
+
+# ---------- incremental ----------
+
+
+def test_first_load_starts_at_the_beginning_of_history():
+    assert start_date(None) == FIRST_DATE
+
+
+def test_later_loads_look_back_30_days_for_revisions():
+    assert start_date(date(2026, 3, 1)) == date(2026, 1, 30)
+
+
+def test_the_request_asks_only_for_dates_from_the_start():
+    client, requests = pretend_fred(ok())
+    fetch_observations(client, "MORTGAGE30US", date(2026, 1, 30), FAKE_KEY)
+    params = requests[0].url.params
+    assert params["series_id"] == "MORTGAGE30US"
+    assert params["observation_start"] == "2026-01-30"
+    assert params["file_type"] == "json"
+
+
+# ---------- retries ----------
+
+
+def test_brief_failures_are_retried_with_growing_waits():
+    client, requests = pretend_fred(
+        httpx.Response(503),
+        httpx.ConnectTimeout("slow"),
+        httpx.Response(429, json={"error_message": "Too many requests"}),
+        ok(),
+    )
+    waits = []
+    assert fetch_observations(client, "DGS10", FIRST_DATE, FAKE_KEY, sleep=waits.append) == ANSWER
+    assert len(requests) == 4
+    assert waits == [2, 4, 8]  # exponential backoff
+
+
+def test_gives_up_after_max_attempts():
+    client, requests = pretend_fred(*[httpx.Response(500)] * MAX_ATTEMPTS)
+    waits = []
+    with pytest.raises(FredError, match=f"gave up after {MAX_ATTEMPTS} attempts"):
+        fetch_observations(client, "DGS10", FIRST_DATE, FAKE_KEY, sleep=waits.append)
+    assert len(requests) == MAX_ATTEMPTS
+    assert waits == [2, 4, 8, 16]
+
+
+def test_permanent_errors_are_not_retried():
+    bad_key = httpx.Response(
+        400,
+        json={"error_message": "Bad Request. The value for variable api_key is not registered."},
+    )
+    client, requests = pretend_fred(bad_key)
+    with pytest.raises(FredError, match="HTTP 400.*not registered"):
+        fetch_observations(client, "DGS10", FIRST_DATE, FAKE_KEY, sleep=lambda s: None)
+    assert len(requests) == 1
+
+
+# ---------- the key never leaks ----------
+
+
+def test_api_key_never_appears_in_error_messages():
+    # Worst case: FRED's error text repeats the key back to us.
+    echo = httpx.Response(400, json={"error_message": f"api_key {FAKE_KEY} is not registered"})
+    client, _ = pretend_fred(echo)
+    with pytest.raises(FredError) as caught:
+        fetch_observations(client, "DGS10", FIRST_DATE, FAKE_KEY, sleep=lambda s: None)
+    assert FAKE_KEY not in str(caught.value)
+    assert "***" in str(caught.value)
+
+
+# ---------- parsing ----------
+
+
+def test_missing_values_become_none():
+    assert parse_observations(ANSWER) == [
+        (date(2026, 1, 1), Decimal("6.91")),
+        (date(2026, 1, 8), None),
+    ]

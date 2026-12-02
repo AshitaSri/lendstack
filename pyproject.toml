@@ -5,6 +5,7 @@ description = "Simulated lending company: data platform, privacy layer and AI la
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "faker>=40.63.0",
+    "httpx>=0.29.0",
     "psycopg[binary]>=3.3.9",
     "pymongo>=4.20.2",
 ]
