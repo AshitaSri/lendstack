@@ -1,6 +1,6 @@
 """FRED client tests. They use a PRETEND FRED (httpx.MockTransport): no internet, no API key."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import httpx
@@ -9,11 +9,15 @@ import pytest
 from ingestion.fred import (
     FIRST_DATE,
     MAX_ATTEMPTS,
+    STATE_KEY,
     FredError,
     fetch_observations,
+    load_series,
     parse_observations,
+    raw_key,
     start_date,
 )
+from ingestion.landing import MemoryLanding
 
 FAKE_KEY = "fake-key-1234567890"
 ANSWER = {
@@ -119,3 +123,81 @@ def test_missing_values_become_none():
         (date(2026, 1, 1), Decimal("6.91")),
         (date(2026, 1, 8), None),
     ]
+
+
+# ---------- loading into the landing zone (pretend storage too) ----------
+
+
+NOW = datetime(2026, 12, 2, 10, 15, 3, tzinfo=UTC)
+
+
+def answer_with(*pairs):
+    return httpx.Response(200, json={"observations": [{"date": d, "value": v} for d, v in pairs]})
+
+
+def test_first_load_saves_the_raw_answer_and_sets_the_bookmark():
+    client, requests = pretend_fred(answer_with(("2026-11-18", "7.30"), ("2026-11-25", "7.21")))
+    landing = MemoryLanding()
+
+    summary = load_series(client, landing, ["MORTGAGE30US"], FAKE_KEY, NOW)
+
+    assert requests[0].url.params["observation_start"] == FIRST_DATE.isoformat()
+    assert landing.get_json(raw_key("MORTGAGE30US", NOW))["observations"][1]["value"] == "7.21"
+    assert landing.get_json(STATE_KEY) == {"MORTGAGE30US": "2026-11-25"}
+    assert summary == {"MORTGAGE30US": (2, date(2026, 11, 25))}
+
+
+def test_next_load_starts_from_the_bookmark_minus_30_days():
+    landing = MemoryLanding()
+    landing.put_json(STATE_KEY, {"MORTGAGE30US": "2026-11-25"})
+    client, requests = pretend_fred(answer_with(("2026-12-02", "7.15")))
+
+    load_series(client, landing, ["MORTGAGE30US"], FAKE_KEY, NOW)
+
+    assert requests[0].url.params["observation_start"] == "2026-10-26"
+    assert landing.get_json(STATE_KEY) == {"MORTGAGE30US": "2026-12-02"}
+
+
+def test_bookmark_ignores_missing_values_and_never_moves_backwards():
+    landing = MemoryLanding()
+    landing.put_json(STATE_KEY, {"DGS10": "2026-11-27"})
+    client, _ = pretend_fred(answer_with(("2026-11-26", "4.10"), ("2026-12-01", ".")))
+
+    load_series(client, landing, ["DGS10"], FAKE_KEY, NOW)
+
+    assert landing.get_json(STATE_KEY) == {"DGS10": "2026-11-27"}
+
+
+def test_a_failed_series_does_not_move_its_bookmark():
+    landing = MemoryLanding()
+    landing.put_json(STATE_KEY, {"MORTGAGE30US": "2026-11-25"})
+    client, _ = pretend_fred(httpx.Response(400, json={"error_message": "Bad Request"}))
+
+    with pytest.raises(FredError):
+        load_series(client, landing, ["MORTGAGE30US"], FAKE_KEY, NOW)
+
+    assert landing.get_json(STATE_KEY) == {"MORTGAGE30US": "2026-11-25"}
+    assert landing.list_keys("fred/MORTGAGE30US/") == []
+
+
+def test_the_api_key_is_never_saved_in_the_landing_zone():
+    client, _ = pretend_fred(answer_with(("2026-11-25", "7.21")))
+    landing = MemoryLanding()
+    load_series(client, landing, ["MORTGAGE30US"], FAKE_KEY, NOW)
+    assert all(FAKE_KEY not in str(data) for data in landing.files.values())
+
+
+def test_every_download_is_kept_in_its_own_file():
+    landing = MemoryLanding()
+    first, _ = pretend_fred(answer_with(("2026-11-18", "7.30"), ("2026-11-25", "7.21")))
+    second, _ = pretend_fred(answer_with(("2026-11-25", "7.21")))
+    later = datetime(2026, 12, 2, 11, 0, 0, tzinfo=UTC)  # same day, an hour later
+
+    load_series(first, landing, ["MORTGAGE30US"], FAKE_KEY, NOW)
+    load_series(second, landing, ["MORTGAGE30US"], FAKE_KEY, later)
+
+    assert landing.list_keys("fred/MORTGAGE30US/") == [
+        "fred/MORTGAGE30US/fetched=2026-12-02T10-15-03Z.json",
+        "fred/MORTGAGE30US/fetched=2026-12-02T11-00-00Z.json",
+    ]
+    assert len(landing.get_json(raw_key("MORTGAGE30US", NOW))["observations"]) == 2  # kept

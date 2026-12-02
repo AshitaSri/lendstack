@@ -3,7 +3,7 @@
 
 # Load .env into Python commands when it exists (CI has no .env and sets variables itself).
 ENV_FILE := $(if $(wildcard .env),--env-file .env,)
-.PHONY: help install lint format test check clean env up stop down ps logs reset db-migrate db-shell sim-init sim-reset sim-run
+.PHONY: help install lint format test check clean env up stop down ps logs reset db-migrate db-shell sim-init sim-reset sim-run ingest-fred
 
 help: ## Show this list of commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -80,3 +80,8 @@ sim-reset: db-migrate ## DANGER: delete all simulated data and files, then load 
 
 sim-run: db-migrate ## Simulate business days (needs postgres + mongo; e.g. days=30, clean=1)
 	uv run $(ENV_FILE) python -m simulator.business_day --days $(or $(days),1) $(if $(clean),--clean,)
+
+# ---------- Ingestion ----------
+
+ingest-fred: env ## Download FRED interest rates into the landing zone (needs rustfs + FRED_API_KEY)
+	uv run $(ENV_FILE) python -m ingestion.fred

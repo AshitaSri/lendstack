@@ -43,10 +43,24 @@ jobs:
         options: >-
           --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
           --health-interval 5s --health-timeout 5s --health-retries 12
+      rustfs:
+        image: rustfs/rustfs:1.0.7
+        env:
+          RUSTFS_ACCESS_KEY: lendstack
+          RUSTFS_SECRET_KEY: ci-only-throwaway
+          RUSTFS_VOLUMES: /data
+          RUSTFS_ADDRESS: 0.0.0.0:9000
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -fsS http://127.0.0.1:9000/health"
+          --health-interval 5s --health-timeout 5s --health-retries 12
 
     env:
       POSTGRES_PASSWORD: ci-only-throwaway
       MONGO_ROOT_PASSWORD: ci-only-throwaway
+      RUSTFS_ACCESS_KEY: lendstack
+      RUSTFS_SECRET_KEY: ci-only-throwaway
       REQUIRE_DB: "1" # in CI, an unreachable database is a failure, never a silent skip
 
     steps:

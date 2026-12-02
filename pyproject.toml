@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Simulated lending company: data platform, privacy layer and AI layer (synthetic data only)."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "boto3>=1.44.17",
     "faker>=40.63.0",
     "httpx>=0.29.0",
     "psycopg[binary]>=3.3.9",

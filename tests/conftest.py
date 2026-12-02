@@ -68,3 +68,35 @@ def mongo_db(mongo_client):
     name = f"lendstack_test_{uuid.uuid4().hex[:8]}"
     yield mongo_client[name]
     mongo_client.drop_database(name)
+
+
+@pytest.fixture
+def s3_landing():
+    """A real S3Landing on RustFS, in a throwaway bucket that is emptied and deleted after."""
+    import boto3
+    from botocore.config import Config
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    from ingestion.landing import S3Landing
+
+    try:
+        client = boto3.client(
+            "s3",
+            endpoint_url=os.environ.get("S3_ENDPOINT", "http://localhost:9000"),
+            aws_access_key_id=os.environ["RUSTFS_ACCESS_KEY"],
+            aws_secret_access_key=os.environ["RUSTFS_SECRET_KEY"],
+            region_name="us-east-1",
+            config=Config(connect_timeout=2, retries={"max_attempts": 1}),
+        )
+        client.list_buckets()
+    except (BotoCoreError, ClientError, KeyError) as exc:
+        if os.environ.get("REQUIRE_DB") == "1":
+            raise
+        pytest.skip(f"RustFS not reachable ({exc.__class__.__name__}): run `make up s=rustfs`")
+
+    bucket = f"test-{uuid.uuid4().hex[:8]}"
+    landing = S3Landing(bucket=bucket, client=client)
+    yield landing
+    for key in landing.list_keys():
+        client.delete_object(Bucket=bucket, Key=key)
+    client.delete_bucket(Bucket=bucket)

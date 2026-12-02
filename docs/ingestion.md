@@ -8,7 +8,7 @@ several sources, and each one needs a different kind of loader:
 | Postgres `lending` (loans, payments) | Company database | Week 4 | Planned |
 | MongoDB `borrower_events` | Company document database | Week 4 | Planned |
 | Payment processor CSV files | Outside company's daily files | Week 4 | Planned |
-| **FRED** (interest rates) | **Public REST API** | `ingestion/fred.py` | **In progress** |
+| **FRED** (interest rates) | **Public REST API** | `ingestion/fred.py` | **Done (into the landing zone)** |
 | CFPB (consumer complaints) | Public files | Week 3 | Planned |
 
 ---
@@ -79,7 +79,27 @@ What the tests prove:
    **Request API Key**.
 2. Paste it into `.env`: `FRED_API_KEY=your-key`. Never commit it or paste it anywhere else.
 
+### Where the data goes: the landing zone
+
+`make ingest-fred` (needs `make up s=rustfs` and your key) saves FRED's answers, unchanged,
+into the **landing zone**: the `landing` bucket in RustFS (S3). Raw data is kept exactly as it
+arrived, so everything later (bronze, silver, gold) can always be rebuilt from it.
+
+```
+landing/fred/MORTGAGE30US/fetched=2026-12-02T06-57-57Z.json   ← first run: 361 weeks since 2020
+landing/fred/MORTGAGE30US/fetched=2026-12-02T06-58-02Z.json   ← second run: only the last ~5 weeks
+landing/fred/_state.json                                      ← the bookmark
+```
+
+- **One file per download, named by its exact time.** Nothing is ever overwritten. (The first
+  version used the date only, and a second run on the same day replaced the full history with
+  5 weeks. A test now guards against that.)
+- **The bookmark** (`_state.json`) holds the newest date with a value, per series. It moves only
+  **after** the file is saved, so a crash can never skip data: the next run just asks again.
+
+First real run: 4 series, 2,609 observations, about 2 seconds. Second run: 33 observations.
+
 ### Next
 
-Download the real series and save FRED's raw answers into RustFS (S3 storage), ready to become
-bronze tables in Week 4.
+Turn the landing files into bronze Iceberg tables and run the load daily from Airflow
+(Week 4).

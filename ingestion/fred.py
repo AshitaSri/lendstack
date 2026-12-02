@@ -17,7 +17,7 @@ Three habits of a good API loader:
 
 import time
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -102,3 +102,64 @@ def parse_observations(raw: dict) -> list[tuple[date, Decimal | None]]:
         (date.fromisoformat(obs["date"]), None if obs["value"] == "." else Decimal(obs["value"]))
         for obs in raw["observations"]
     ]
+
+
+# ---------- loading into the landing zone ----------
+
+STATE_KEY = "fred/_state.json"  # the bookmark: last observation date we have, per series
+
+
+def raw_key(series_id: str, fetched_at: datetime) -> str:
+    """One file per download, named by its exact time: raw data is never overwritten."""
+    return f"fred/{series_id}/fetched={fetched_at:%Y-%m-%dT%H-%M-%SZ}.json"
+
+
+def load_series(
+    http: httpx.Client,
+    landing,
+    series_ids: list[str],
+    api_key: str,
+    fetched_at: datetime,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, tuple[int, date | None]]:
+    """For each series: ask FRED for new data, save the raw answer, then move the bookmark.
+
+    The bookmark only moves AFTER the file is saved, so a crash can never skip data: the
+    next run simply asks again. Every download is kept in its own file (never overwritten).
+    Returns {series_id: (observations received, newest date with a value)}.
+    """
+    state = landing.get_json(STATE_KEY) or {}
+    summary = {}
+    for series_id in series_ids:
+        last = state.get(series_id)
+        start = start_date(date.fromisoformat(last) if last else None)
+        raw = fetch_observations(http, series_id, start, api_key, sleep)
+        landing.put_json(raw_key(series_id, fetched_at), raw)
+
+        dates = [d for d, value in parse_observations(raw) if value is not None]
+        newest = max(dates, default=None)
+        if newest and (last is None or newest.isoformat() > last):
+            state[series_id] = newest.isoformat()
+        landing.put_json(STATE_KEY, state)
+        summary[series_id] = (len(raw["observations"]), newest)
+    return summary
+
+
+def main() -> int:
+    import os
+    import sys
+
+    from ingestion.landing import S3Landing
+
+    api_key = os.environ.get("FRED_API_KEY", "")
+    if not api_key:
+        sys.exit("FRED_API_KEY is empty. Add your key to .env (see docs/ingestion.md).")
+    with httpx.Client() as http:
+        summary = load_series(http, S3Landing(), list(SERIES), api_key, datetime.now(UTC))
+    for series_id, (count, newest) in summary.items():
+        print(f"{series_id:<14} {count:>5} observations received, newest: {newest}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
