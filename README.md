@@ -60,8 +60,13 @@ flowchart LR
     AF[Airflow] -. orchestrates .-> Lakehouse
 ```
 
-**Built so far:** Phase 0 (repo, tooling, local stack, CI). The rest of the diagram is being
-built phase by phase; each phase adds its results below.
+**Built so far:**
+- **Phase 0:** repo, tooling, local stack (Postgres, RustFS, Airflow, MongoDB), CI.
+- **Phase 1 (in progress):** the fake lender's sources: the lending database, a simulator that runs
+  business days with deliberate mess and an answer key, the payment processor's daily CSV files,
+  borrower activity events in MongoDB, and a FRED API client for real interest rates.
+
+The rest of the diagram is built phase by phase; each phase adds its results below.
 
 ## 3. Results
 
@@ -100,6 +105,7 @@ the decision, the alternatives, and what it costs us.
 
 The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
 How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).
+How data is loaded from each source (starting with the FRED API): [docs/ingestion.md](docs/ingestion.md).
 
 ## 6. Run it locally
 
