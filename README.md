@@ -111,7 +111,7 @@ make install     # Python 3.12 env + git pre-commit hooks
 make up          # create .env with random secrets, start the stack, wait until healthy
 make db-migrate  # create/upgrade the lending tables in Postgres
 make sim-init    # load the starting loan book (1,000 loans)
-make sim-run days=30  # simulate 30 business days
+make sim-run days=30  # simulate 30 business days (+ the processor's daily CSV files)
 make check       # lint + tests (exactly what CI runs)
 make stop        # stop containers and free memory (data is kept)
 ```

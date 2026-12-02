@@ -73,7 +73,8 @@ db-shell: ## Open a SQL prompt on the lending database
 sim-init: db-migrate ## Load the starting loan book (1,000 existing loans) into an empty database
 	uv run $(ENV_FILE) python -m simulator.loan_book
 
-sim-reset: db-migrate ## DANGER: delete all simulated data, then load the starting book again
+sim-reset: db-migrate ## DANGER: delete all simulated data and files, then load the starting book again
+	rm -rf data/processor
 	uv run $(ENV_FILE) python -m simulator.loan_book --reset
 
 sim-run: db-migrate ## Simulate business days (e.g. make sim-run days=30; add clean=1 for no mess)

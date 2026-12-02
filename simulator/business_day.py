@@ -23,6 +23,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
@@ -40,6 +41,7 @@ from simulator.fake_data import (
     make_loan,
     rng_for,
 )
+from simulator.processor_file import write_processor_file
 
 LATE_FEE_AFTER_DAYS = 15
 LATE_FEE_RATE = Decimal("0.05")  # 5 % of the monthly payment
@@ -471,12 +473,19 @@ def run_days(
     seed: int = settings.SEED,
     start_date: date = settings.START_DATE,
     messy: bool = False,
+    processor_dir: Path | None = None,
 ) -> list[DaySummary]:
-    """Simulate the next `n_days` business days after the last one already simulated."""
+    """Simulate the next `n_days` business days after the last one already simulated.
+
+    With processor_dir, also write the payment processor's CSV file for each day, after the
+    day is committed (a file can't be part of a database transaction).
+    """
     summaries = []
     for _ in range(n_days):
         day = expected_next_day(conn, start_date)
         summaries.append(run_day(conn, day, seed, start_date, messy))
+        if processor_dir:
+            write_processor_file(conn, day, processor_dir, seed)
     return summaries
 
 
@@ -505,7 +514,9 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"{'day':<12}" + "".join(f"{title:>9}" for title, _ in COLUMNS))
     with connect(autocommit=True) as conn:
-        days = run_days(conn, args.days, args.seed, messy=not args.clean)
+        days = run_days(
+            conn, args.days, args.seed, messy=not args.clean, processor_dir=settings.PROCESSOR_DIR
+        )
         for s in days:
             print(f"{s.day!s:<12}" + "".join(f"{getattr(s, field):>9}" for _, field in COLUMNS))
     return 0

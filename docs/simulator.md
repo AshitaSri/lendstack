@@ -58,6 +58,31 @@ can be scored later ([ADR 0004](adr/0004-deliberate-mess-with-an-answer-key.md))
 
 Pipelines must never read `sim_truth`; only tests and scoring code do.
 
+## The payment processor's daily file (`simulator/processor_file.py`)
+
+An outside company, the payment processor, sends one CSV per business day to
+`data/processor/payments_YYYY-MM-DD.csv` (git-ignored). It lists the payments settled that day,
+each **once**, in the processor's own format, and ends with a **trailer** (line count + total),
+like real bank files, so a file cut short can be detected:
+
+```
+txn_id,loan_no,paid_on,amount,method
+TXN-01a6f6454f26,LN-00000599,01/05/2026,"$1,022.73",ACH
+...
+TRAILER,55,,"$103,253.95",
+```
+
+| Problem (answer key kind) | Rate | 30 days, seed 42 |
+|---|---|---|
+| `file_duplicate_row`: a line repeated | 1 % of lines | 23 |
+| `file_blank_method`: empty payment method | 1 % of lines | 22 |
+| `file_broken`: a missing column, or cut off mid-file (no trailer) | ~1 in 15 days | 6 (4 cut off, 2 missing column) |
+
+Because the processor lists each payment once, a payment that **our** database has twice
+(`duplicate_payment`) shows up once in the file: reconciliation in Phase 2 will catch it.
+Rewriting a day's file (`python -m simulator.processor_file 2026-01-05`) gives the same file and
+the same answer-key rows.
+
 ## 30 days with the default seed (2026-01-01 → 2026-02-11)
 
 | | |
@@ -76,4 +101,3 @@ Pipelines must never read `sim_truth`; only tests and scoring code do.
 - Struggling borrowers who skip an installment never catch up, so they head to charge-off.
 - Paying off early leaves the escrow pot as it is (real lenders refund it).
 - Adjustable-rate loans keep their starting rate (linking them to FRED rates comes later).
-- Format-level mess (a messy processor CSV file, broken files) comes next.
