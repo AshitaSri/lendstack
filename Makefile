@@ -3,7 +3,7 @@
 
 # Load .env into Python commands when it exists (CI has no .env and sets variables itself).
 ENV_FILE := $(if $(wildcard .env),--env-file .env,)
-.PHONY: help install lint format test check clean env up stop down ps logs reset db-migrate db-shell sim-init sim-reset sim-run ingest-fred
+.PHONY: help install lint format test check clean env up stop down ps logs reset db-migrate db-shell sim-init sim-reset sim-run ingest-fred ingest-cfpb
 
 help: ## Show this list of commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -85,3 +85,6 @@ sim-run: db-migrate ## Simulate business days (needs postgres + mongo; e.g. days
 
 ingest-fred: env ## Download FRED interest rates into the landing zone (needs rustfs + FRED_API_KEY)
 	uv run $(ENV_FILE) python -m ingestion.fred
+
+ingest-cfpb: env ## Download CFPB loan complaints into the landing zone (needs rustfs)
+	uv run $(ENV_FILE) python -m ingestion.cfpb

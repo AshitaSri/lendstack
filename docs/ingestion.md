@@ -9,7 +9,7 @@ several sources, and each one needs a different kind of loader:
 | MongoDB `borrower_events` | Company document database | Week 4 | Planned |
 | Payment processor CSV files | Outside company's daily files | Week 4 | Planned |
 | **FRED** (interest rates) | **Public REST API** | `ingestion/fred.py` | **Done (into the landing zone)** |
-| CFPB (consumer complaints) | Public files | Week 3 | Planned |
+| **CFPB** (consumer complaints) | **Public search API** | `ingestion/cfpb.py` | **Done (into the landing zone)** |
 
 ---
 
@@ -103,3 +103,59 @@ First real run: 4 series, 2,609 observations, about 2 seconds. Second run: 33 ob
 
 Turn the landing files into bronze Iceberg tables and run the load daily from Airflow
 (Week 4).
+
+---
+
+## CFPB: real consumer complaints about lenders
+
+### What it is
+
+The **CFPB** (Consumer Financial Protection Bureau) is the US agency that protects borrowers.
+People file complaints about lenders, and the CFPB publishes them for free, with personal
+details removed, through a search API:
+
+```
+GET https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/
+    ?product=Mortgage&date_received_min=2026-11-01&date_received_max=2026-11-07&size=10000
+```
+
+Each complaint has: product and sub-product, **issue** and sub-issue (e.g. *"Trouble during
+payment process"*), state, ZIP code, how the company responded, whether it was on time, and
+dates. We load the three products our fake lender sells: mortgages, vehicle loans and
+personal loans. That's about 2,000 complaints a week. No API key is needed.
+
+### How the loader behaves (`ingestion/cfpb.py`, `make ingest-cfpb`)
+
+- **A week at a time, only new data.** The first load goes back to 2026-09-01. Later loads
+  start **30 days before the bookmark**, because complaints are published days or weeks after
+  they are received.
+- **Nothing silently cut off.** If an answer has fewer complaints than its reported total, the
+  loader splits the week in half and asks again, down to one day. If a single day still
+  doesn't fit, it stops with an error instead of losing complaints.
+- **Polite.** The same retry helper as FRED (`ingestion/http.py`), plus a 0.3 s pause between
+  requests.
+- **Raw and never overwritten.** Each week's answer is saved in the landing zone as its own file:
+  `landing/cfpb/mortgage/received=2026-11-01_2026-11-07/fetched=<time>.json`.
+
+First real run: **20,825 complaints, 42 files, 12 MB, 52 s**, with 0 saved twice. Second run:
+6 s, re-checking only the last 30 days (15 files). Tests use a pretend CFPB that can be told
+to return fewer complaints than exist, to prove the week-splitting loses nothing.
+
+### Finding: CFPB publishes no complaint stories right now
+
+The plan expected each complaint to include the customer's **own words** (the "narrative"),
+for complaint triage (Phase 4) and the RAG copilot (Phase 5). On 2026-12-03 we checked: the
+narrative is missing from the search API, from its CSV export, **and** from the full 374 MB
+bulk file (updated 2026-12-02). A `has_narrative` filter is ignored. So, today, the CFPB gives
+us **structured data only**.
+
+What still works: the **issue / sub-issue** categories are real labels from real customers,
+which is useful for knowing which problems are common, and as ground truth for classification.
+
+Options for the text, to decide in Phase 4 (an ADR then):
+1. **Synthetic complaint letters**, written to match the real CFPB issue mix. The issue is
+   known for each letter, so triage can be scored exactly. `PRIVACY_PLAN` already plans
+   synthetic letters with planted PII for veil's test set, so this fits.
+2. An older public snapshot that still had narratives (third-party copies exist). Needs
+   checking for source and license.
+3. Re-check CFPB first: narratives may come back.

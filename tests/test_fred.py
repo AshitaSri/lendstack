@@ -8,7 +8,6 @@ import pytest
 
 from ingestion.fred import (
     FIRST_DATE,
-    MAX_ATTEMPTS,
     STATE_KEY,
     FredError,
     fetch_observations,
@@ -17,6 +16,7 @@ from ingestion.fred import (
     raw_key,
     start_date,
 )
+from ingestion.http import MAX_ATTEMPTS
 from ingestion.landing import MemoryLanding
 
 FAKE_KEY = "fake-key-1234567890"

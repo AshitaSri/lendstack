@@ -22,6 +22,8 @@ from decimal import Decimal
 
 import httpx
 
+from ingestion.http import FetchError, get_json
+
 BASE_URL = "https://api.stlouisfed.org/fred/series/observations"
 
 SERIES = {
@@ -33,17 +35,7 @@ SERIES = {
 
 FIRST_DATE = date(2020, 1, 1)  # how far back the first load goes
 REVISION_LOOKBACK_DAYS = 30
-RETRYABLE_STATUS = {429, 500, 502, 503, 504}
-MAX_ATTEMPTS = 5
-TIMEOUT_SECONDS = 10
-
-
-class FredError(Exception):
-    """FRED could not give us the data (after retries, or a permanent error)."""
-
-
-def redact(text: str, api_key: str) -> str:
-    return text.replace(api_key, "***") if api_key else text
+FredError = FetchError  # FRED's errors are the shared loader error
 
 
 def start_date(last_loaded: date | None) -> date:
@@ -67,33 +59,7 @@ def fetch_observations(
         "file_type": "json",
         "api_key": api_key,
     }
-    problem = ""
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        try:
-            response = client.get(BASE_URL, params=params, timeout=TIMEOUT_SECONDS)
-        except httpx.TransportError as exc:  # timeout, connection refused, DNS failure...
-            problem = f"network error: {exc.__class__.__name__}"
-        else:
-            if response.status_code == 200:
-                return response.json()
-            message = _error_message(response)
-            if response.status_code not in RETRYABLE_STATUS:
-                raise FredError(
-                    redact(f"{series_id}: HTTP {response.status_code}: {message}", api_key)
-                )
-            problem = f"HTTP {response.status_code}"
-        if attempt < MAX_ATTEMPTS:
-            sleep(2**attempt)  # 2, 4, 8, 16 seconds
-    raise FredError(
-        redact(f"{series_id}: gave up after {MAX_ATTEMPTS} attempts ({problem})", api_key)
-    )
-
-
-def _error_message(response: httpx.Response) -> str:
-    try:
-        return response.json().get("error_message", "")
-    except ValueError:
-        return response.text[:200]
+    return get_json(client, BASE_URL, params, label=series_id, secret=api_key, sleep=sleep)
 
 
 def parse_observations(raw: dict) -> list[tuple[date, Decimal | None]]:

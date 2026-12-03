@@ -64,7 +64,8 @@ flowchart LR
 - **Phase 0:** repo, tooling, local stack (Postgres, RustFS, Airflow, MongoDB), CI.
 - **Phase 1 (in progress):** the fake lender's sources: the lending database, a simulator that runs
   business days with deliberate mess and an answer key, the payment processor's daily CSV files,
-  borrower activity events in MongoDB, and a FRED API client for real interest rates.
+  borrower activity events in MongoDB, and API loaders for real interest rates (FRED) and
+  real consumer complaints (CFPB) into an S3 landing zone.
 
 The rest of the diagram is built phase by phase; each phase adds its results below.
 
