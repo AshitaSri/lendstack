@@ -88,3 +88,6 @@ ingest-fred: env ## Download FRED interest rates into the landing zone (needs ru
 
 ingest-cfpb: env ## Download CFPB loan complaints into the landing zone (needs rustfs)
 	uv run $(ENV_FILE) python -m ingestion.cfpb
+
+hello-iceberg: env ## Demo: create a tiny Iceberg table, write twice, time travel (needs postgres + rustfs)
+	uv run $(ENV_FILE) python -m ingestion.hello_iceberg
