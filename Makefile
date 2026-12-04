@@ -100,3 +100,6 @@ bronze-mongo: env ## Load one day of borrower events from MongoDB into bronze (e
 
 bronze-processor: env ## Check one day's processor CSV; load it or quarantine it (e.g. make bronze-processor day=2026-01-05)
 	uv run $(ENV_FILE) python -m ingestion.bronze_processor $(day)
+
+bronze-landing: env ## Load new FRED and CFPB landing files into bronze (needs postgres + rustfs)
+	uv run $(ENV_FILE) python -m ingestion.bronze_landing

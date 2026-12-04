@@ -135,6 +135,27 @@ producer's own code.
 Real run, scored against the answer key: **30 files: 24 loaded (1,689 rows), 6 quarantined.
 6 broken files, 6 caught, 0 missed, 0 false alarms.**
 
+### `bronze.fred_observations` and `bronze.cfpb_complaints` from the landing zone (`ingestion/bronze_landing.py`)
+
+`make bronze-landing` loads the API downloads already in the landing zone. It doesn't call the
+APIs again. It's a **file-based incremental load**: each landing file is loaded exactly once.
+Every row carries `_file` (the landing file) and `_fetched_at` (the download time), and the set of
+`_file` values already in bronze is the bookmark. Re-loading a file replaces only its rows.
+
+- **FRED:** one row per observation, values as raw text (`"."` = missing, kept).
+- **CFPB:** `complaint_id`, `product`, `date_received` + the full complaint as sorted-key JSON in
+  `payload` (schema-on-read, like the MongoDB events).
+- **Overlapping downloads are all kept.** Each run re-fetches a 30-day look-back, so a value or
+  complaint can be in several files. Bronze keeps every copy with its file and time, so a FRED
+  correction shows up as the old and new value side by side. Silver keeps the newest.
+
+Real run (17.6 s; a second run loads 0 files):
+
+| | files | bronze rows | distinct | in 2+ downloads |
+|---|---|---|---|---|
+| FRED observations | 8 | 2,642 | 2,609 (series, date) | 33 (no values changed) |
+| CFPB complaints | 57 | 25,425 | 20,825 complaints | 4,600 |
+
 ### `bronze.payments` in detail
 
 The first bronze table copied one day of `lending.payments` into the Iceberg
