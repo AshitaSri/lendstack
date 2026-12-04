@@ -57,9 +57,43 @@ the whole table change is atomic.
 
 ## Bronze, one table at a time
 
-### `bronze.payments` (`ingestion/bronze_payments.py`)
+### All lending tables (`ingestion/bronze_postgres.py`)
 
-`make bronze-payments day=2026-01-05` copies one day of `lending.payments` into the Iceberg
+`make bronze-postgres day=2026-01-05` copies one day of **every** `lending` table into
+`bronze.<table>`. Column types are read from Postgres itself and mapped to Arrow/Iceberg types.
+Each table has one of three copy rules:
+
+| Rule | For tables where… | Each load copies… | Tables |
+|---|---|---|---|
+| **arrival** | rows are only added | rows that **arrived** that day (`created_at`) | payments, escrow_disbursements, loan_delinquency_daily |
+| **changed** | rows are updated in place | rows that **changed since the previous load** (`updated_at` > previous load day, ≤ this day) | borrowers, loans, escrow_accounts |
+| **snapshot** | tiny reference data | the whole table | loan_products |
+
+- **Bronze keeps every version** of changed rows. Postgres overwrites them; bronze appends a new
+  version each time a row changes. The first load takes everything, later loads take only the changes.
+- **One limit:** for *changed* tables, only the newest load day can be re-run. Postgres has
+  already overwritten older versions, so the loader **refuses** to re-load an older day instead of
+  silently losing history. (The fix is to load nightly as the bank runs; CDC in Phase 3 reads
+  Postgres's change log instead.)
+
+Real run: 30 days of the bank, each followed by that night's load, **39 s** in total:
+
+| table | rule | bronze rows | distinct ids | postgres rows |
+|---|---|---|---|---|
+| loan_products | snapshot | 150 | 5 | 5 |
+| borrowers | changed | 1,173 | 1,155 | 1,155 |
+| loans | changed | 2,280 | 1,155 | 1,155 |
+| escrow_accounts | changed | 1,690 | 831 | 831 |
+| payments | arrival | 1,869 | 1,869 | 1,869 |
+| escrow_disbursements | arrival | 282 | 282 | 282 |
+| loan_delinquency_daily | arrival | 32,128 | – | 32,128 |
+
+The 18 extra borrower versions are **exactly the 18 address changes** in the answer key: every
+move kept both the old and the new address, ready for SCD Type 2 in Phase 2.
+
+### `bronze.payments` in detail
+
+The first bronze table copied one day of `lending.payments` into the Iceberg
 table `bronze.payments`, as is (duplicates included), plus two bookkeeping columns:
 `_load_date` (which day's load brought the row in) and `_source`.
 

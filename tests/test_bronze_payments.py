@@ -10,13 +10,18 @@ from datetime import date
 import pytest
 from pyiceberg.expressions import EqualTo
 
-from ingestion.bronze_payments import TABLE, load_day
+from ingestion.bronze_postgres import SPECS, load_table
 from simulator.business_day import run_days
 from simulator.loan_book import build_loan_book, load_loan_book
 
 START = date(2026, 1, 1)
 SEED = 42
 DAYS = 15
+TABLE = "bronze.payments"
+
+
+def load_day(pg, catalog, day):
+    return load_table(pg, catalog, SPECS["payments"], day)
 
 
 @pytest.fixture

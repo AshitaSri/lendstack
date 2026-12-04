@@ -92,5 +92,5 @@ ingest-cfpb: env ## Download CFPB loan complaints into the landing zone (needs r
 hello-iceberg: env ## Demo: create a tiny Iceberg table, write twice, time travel (needs postgres + rustfs)
 	uv run $(ENV_FILE) python -m ingestion.hello_iceberg
 
-bronze-payments: env ## Load one day of payments into bronze.payments (e.g. make bronze-payments day=2026-01-05)
-	uv run $(ENV_FILE) python -m ingestion.bronze_payments $(day)
+bronze-postgres: env ## Load one day of every lending table into bronze (e.g. make bronze-postgres day=2026-01-05)
+	uv run $(ENV_FILE) python -m ingestion.bronze_postgres $(day)
