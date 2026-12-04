@@ -94,3 +94,6 @@ hello-iceberg: env ## Demo: create a tiny Iceberg table, write twice, time trave
 
 bronze-postgres: env ## Load one day of every lending table into bronze (e.g. make bronze-postgres day=2026-01-05)
 	uv run $(ENV_FILE) python -m ingestion.bronze_postgres $(day)
+
+bronze-mongo: env ## Load one day of borrower events from MongoDB into bronze (e.g. make bronze-mongo day=2026-01-05)
+	uv run $(ENV_FILE) python -m ingestion.bronze_mongo $(day)

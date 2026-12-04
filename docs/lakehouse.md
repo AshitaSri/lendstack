@@ -91,6 +91,29 @@ Real run: 30 days of the bank, each followed by that night's load, **39 s** in t
 The 18 extra borrower versions are **exactly the 18 address changes** in the answer key: every
 move kept both the old and the new address, ready for SCD Type 2 in Phase 2.
 
+### `bronze.borrower_events` from MongoDB (`ingestion/bronze_mongo.py`)
+
+`make bronze-mongo day=2026-01-05`. MongoDB events have different shapes: a call has a reason and
+a duration, an email has a subject. Bronze stores every event as:
+
+- **5 shared columns:** `event_id`, `event_type`, `borrower_id`, `loan_id` (empty for profile
+  updates), `occurred_at`
+- **`payload`:** every other field, as JSON text with sorted keys (the same event always gives the
+  same text, so reruns are identical)
+
+This is **schema-on-read**: bronze never breaks when a new field or event type appears (a test
+adds an `app_version` field and the load still works). Silver unpacks `payload` into typed
+columns per event type. Copy rule: by `occurred_at` day, replacing that day's partition.
+
+Real run: 30 days, **1,855 events in MongoDB = 1,855 rows in bronze**, in 3.6 s:
+
+| event_type | rows | payload keys |
+|---|---|---|
+| email | 809 | days_past_due, opened, subject, template |
+| portal_login | 633 | device, session_minutes |
+| call | 395 | days_past_due, direction, duration_minutes, outcome, reason |
+| profile_update | 18 | fields_changed |
+
 ### `bronze.payments` in detail
 
 The first bronze table copied one day of `lending.payments` into the Iceberg

@@ -78,6 +78,14 @@ def mongo_client():
     client.close()
 
 
+@pytest.fixture(scope="module")
+def shared_mongo_db(mongo_client):
+    """Like `mongo_db`, but shared by all tests in one file."""
+    name = f"lendstack_test_{uuid.uuid4().hex[:8]}"
+    yield mongo_client[name]
+    mongo_client.drop_database(name)
+
+
 @pytest.fixture
 def mongo_db(mongo_client):
     """A brand-new MongoDB database, dropped again after the test."""
