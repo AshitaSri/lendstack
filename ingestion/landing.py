@@ -48,6 +48,18 @@ class S3Landing:
             raise
         return json.loads(response["Body"].read())
 
+    def put_bytes(self, key: str, data: bytes, content_type: str = "application/octet-stream"):
+        """Store a file exactly as received (e.g. a CSV from the payment processor)."""
+        self.s3.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
+
+    def get_bytes(self, key: str) -> bytes | None:
+        try:
+            return self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] in ("NoSuchKey", "404"):
+                return None
+            raise
+
     def list_keys(self, prefix: str = "") -> list[str]:
         pages = self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix)
         return sorted(obj["Key"] for page in pages for obj in page.get("Contents", []))
@@ -63,6 +75,12 @@ class MemoryLanding:
         self.files[key] = json.loads(json.dumps(data))  # store a copy, like a real file
 
     def get_json(self, key: str) -> dict | None:
+        return self.files.get(key)
+
+    def put_bytes(self, key: str, data: bytes, content_type: str = "application/octet-stream"):
+        self.files[key] = bytes(data)
+
+    def get_bytes(self, key: str) -> bytes | None:
         return self.files.get(key)
 
     def list_keys(self, prefix: str = "") -> list[str]:

@@ -16,3 +16,10 @@ def test_list_files_by_folder(s3_landing):
     for key in ["fred/A/1.json", "fred/A/2.json", "fred/B/1.json"]:
         s3_landing.put_json(key, {})
     assert s3_landing.list_keys("fred/A/") == ["fred/A/1.json", "fred/A/2.json"]
+
+
+def test_save_and_read_back_a_raw_file(s3_landing):
+    raw = b'txn_id,amount\nTXN-1,"$1,896.20"\n'
+    s3_landing.put_bytes("processor/payments_2026-01-05.csv", raw, "text/csv")
+    assert s3_landing.get_bytes("processor/payments_2026-01-05.csv") == raw
+    assert s3_landing.get_bytes("processor/missing.csv") is None

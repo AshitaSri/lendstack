@@ -97,3 +97,6 @@ bronze-postgres: env ## Load one day of every lending table into bronze (e.g. ma
 
 bronze-mongo: env ## Load one day of borrower events from MongoDB into bronze (e.g. make bronze-mongo day=2026-01-05)
 	uv run $(ENV_FILE) python -m ingestion.bronze_mongo $(day)
+
+bronze-processor: env ## Check one day's processor CSV; load it or quarantine it (e.g. make bronze-processor day=2026-01-05)
+	uv run $(ENV_FILE) python -m ingestion.bronze_processor $(day)

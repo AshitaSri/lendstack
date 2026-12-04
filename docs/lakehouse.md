@@ -114,6 +114,27 @@ Real run: 30 days, **1,855 events in MongoDB = 1,855 rows in bronze**, in 3.6 s:
 | call | 395 | days_past_due, direction, duration_minutes, outcome, reason |
 | profile_update | 18 | fields_changed |
 
+### `bronze.processor_payments`: contract check + quarantine (`ingestion/bronze_processor.py`)
+
+`make bronze-processor day=2026-01-05`. The payment processor's daily CSV is checked against the
+**data contract** (the format agreed with the processor) before anything is loaded:
+
+1. **Always keep the raw file** in the landing zone: `landing/processor/payments_<day>.csv`.
+2. **Check the contract:** the exact 5-column header; a `TRAILER` last line whose count equals the
+   number of payment lines; every line has 5 fields, a `MM/DD/YYYY` date and a `$1,234.56` amount.
+3. **Broken → quarantine:** load nothing for that day. Store the file and a `.reason.json` in
+   `landing/quarantine/processor/`.
+   **OK → load** every line into `bronze.processor_payments` **as raw text**, repeated lines and
+   blank methods included.
+
+**File-level problems** (cut off, missing column) quarantine the whole file. **Row-level problems**
+(a repeated line, a blank method) are loaded, and silver deals with them. The contract is written
+out in the loader, not imported from the simulator: a consumer checks what was agreed, not the
+producer's own code.
+
+Real run, scored against the answer key: **30 files: 24 loaded (1,689 rows), 6 quarantined.
+6 broken files, 6 caught, 0 missed, 0 false alarms.**
+
 ### `bronze.payments` in detail
 
 The first bronze table copied one day of `lending.payments` into the Iceberg
