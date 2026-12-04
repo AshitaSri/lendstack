@@ -54,3 +54,22 @@ Postgres database, `iceberg_catalog` ([ADR 0005](adr/0005-iceberg-catalog-in-pos
 
 A write = add files, then move that one pointer. Moving one row in a database is atomic, so
 the whole table change is atomic.
+
+## Bronze, one table at a time
+
+### `bronze.payments` (`ingestion/bronze_payments.py`)
+
+`make bronze-payments day=2026-01-05` copies one day of `lending.payments` into the Iceberg
+table `bronze.payments`, as is (duplicates included), plus two bookkeeping columns:
+`_load_date` (which day's load brought the row in) and `_source`.
+
+- **Which rows belong to a day: by arrival time, not payment time.** The load selects payments
+  whose `created_at` (when they reached the database) is that day. A payment paid Monday but
+  recorded Wednesday is only in the database from Wednesday, so selecting by `payment_date`
+  would miss it forever. A test runs the bank and the nightly load day by day and checks that 0
+  payments are lost and 0 repeated.
+- **Partitioned by `_load_date`** (one section per day), and each load **replaces** its day's
+  section. Re-running a day gives identical rows and leaves other days untouched.
+- Real run: 30 days, **1,869 rows in bronze = 1,869 in Postgres**, in 3.4 s. Reloading a day
+  twice adds 0 rows. Every load creates a new snapshot (32 loads → 34 snapshots), which the
+  planned clean-up job will expire.

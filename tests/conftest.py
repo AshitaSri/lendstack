@@ -100,3 +100,19 @@ def s3_landing():
     for key in landing.list_keys():
         client.delete_object(Bucket=bucket, Key=key)
     client.delete_bucket(Bucket=bucket)
+
+
+@pytest.fixture
+def iceberg_catalog(admin_conn, s3_landing):
+    """A throwaway lakehouse: its own catalog database and bucket, removed afterwards."""
+    from ingestion.catalog import get_catalog
+    from ingestion.landing import S3Landing
+
+    name = f"iceberg_test_{uuid.uuid4().hex[:8]}"
+    bucket = f"lake-{uuid.uuid4().hex[:8]}"
+    yield get_catalog(db_name=name, bucket=bucket)
+    store = S3Landing(bucket=bucket, client=s3_landing.s3)
+    for key in store.list_keys():
+        store.s3.delete_object(Bucket=bucket, Key=key)
+    store.s3.delete_bucket(Bucket=bucket)
+    admin_conn.execute(sql.SQL("drop database {} with (force)").format(sql.Identifier(name)))

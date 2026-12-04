@@ -3,29 +3,18 @@
 Each test gets a throwaway catalog database and bucket, removed afterwards.
 """
 
-import uuid
-
 import pyarrow as pa
 import pytest
-from psycopg import sql
 
 from ingestion.catalog import get_catalog
-from ingestion.landing import S3Landing
 from simulator.db import connect
 
 ROWS = pa.table({"id": pa.array([1, 2, 3], pa.int64()), "fruit": ["apple", "banana", "cherry"]})
 
 
 @pytest.fixture
-def catalog(admin_conn, s3_landing):
-    name = f"iceberg_test_{uuid.uuid4().hex[:8]}"
-    bucket = f"lake-{uuid.uuid4().hex[:8]}"
-    yield get_catalog(db_name=name, bucket=bucket)
-    store = S3Landing(bucket=bucket, client=s3_landing.s3)
-    for key in store.list_keys():
-        store.s3.delete_object(Bucket=bucket, Key=key)
-    store.s3.delete_bucket(Bucket=bucket)
-    admin_conn.execute(sql.SQL("drop database {} with (force)").format(sql.Identifier(name)))
+def catalog(iceberg_catalog):
+    return iceberg_catalog
 
 
 def test_write_then_read_back(catalog):
