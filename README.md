@@ -108,6 +108,7 @@ the decision, the alternatives, and what it costs us.
 The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
 How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).
 How the lakehouse works (Iceberg, catalog, layers): [docs/lakehouse.md](docs/lakehouse.md).
+The nightly Airflow pipeline: [docs/airflow.md](docs/airflow.md).
 How data is loaded from each source (starting with the FRED API): [docs/ingestion.md](docs/ingestion.md).
 
 ## 6. Run it locally

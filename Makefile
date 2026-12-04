@@ -101,5 +101,11 @@ bronze-mongo: env ## Load one day of borrower events from MongoDB into bronze (e
 bronze-processor: env ## Check one day's processor CSV; load it or quarantine it (e.g. make bronze-processor day=2026-01-05)
 	uv run $(ENV_FILE) python -m ingestion.bronze_processor $(day)
 
+dag-test: ## Run ONE task of the nightly DAG by hand (e.g. make dag-test task=bronze_postgres day=2026-01-05)
+	docker compose exec airflow airflow tasks test lendstack_daily $(task) $(day)
+
+backfill: ## Re-run a range of days through Airflow (e.g. make backfill from=2026-01-01 to=2026-01-31)
+	docker compose exec airflow airflow backfill create --dag-id lendstack_daily --from-date $(from) --to-date $(to) --reprocess-behavior completed --max-active-runs 1
+
 bronze-landing: env ## Load new FRED and CFPB landing files into bronze (needs postgres + rustfs)
 	uv run $(ENV_FILE) python -m ingestion.bronze_landing

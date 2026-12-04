@@ -1,0 +1,7 @@
+# Keep the Docker build context small: the image only needs pyproject.toml and uv.lock.
+.git
+.venv
+data
+**/__pycache__
+.pytest_cache
+.ruff_cache

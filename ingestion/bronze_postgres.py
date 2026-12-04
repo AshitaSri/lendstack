@@ -11,9 +11,9 @@ Each table has one of three copy rules, depending on how its rows behave:
 - snapshot: tiny reference tables. Copy the whole table every load.
 
 Every table is partitioned by _load_date and each load REPLACES its day's partition (safe to
-re-run). One limit: for "changed" tables, only the newest load day can be re-run. Postgres has
-already overwritten older versions, so re-loading an older day would silently lose them; the
-loader refuses instead.
+re-run). One limit: for "changed" tables, Postgres has already overwritten older versions, so an
+older day can't be rebuilt. Re-running one that was loaded keeps it unchanged (a no-op);
+loading one that never was fails, instead of silently missing history.
 """
 
 import sys
@@ -134,10 +134,16 @@ def load_table(pg: psycopg.Connection, catalog: Catalog, spec: SourceTable, day:
     schema = bronze_schema(pg, spec.name)
     table = get_or_create(catalog, spec.name, schema)
 
-    if spec.rule == "changed" and any(d > day for d in load_dates(table)):
+    dates = load_dates(table)
+    if spec.rule == "changed" and any(d > day for d in dates):
+        # Postgres has already overwritten the versions from that day, so re-loading it would
+        # lose them. If the day was loaded back then, keep it exactly as it is (a safe no-op,
+        # e.g. when an Airflow run is cleared); if it never was, that history is gone: fail.
+        if day in dates:
+            return len(table.scan(row_filter=EqualTo("_load_date", day.isoformat())).to_arrow())
         raise RuntimeError(
-            f"bronze.{spec.name}: {day} is older than the newest load. Postgres has already "
-            "overwritten the versions from that day, so re-loading it would lose them."
+            f"bronze.{spec.name}: {day} was never loaded and is older than the newest load. "
+            "Postgres has already overwritten the versions from that day."
         )
 
     source_columns = [n for n in schema.names if not n.startswith("_")]

@@ -40,6 +40,11 @@ pythonpath = ["."]          # lets tests `import simulator`, `import ingestion`,
 addopts = "-ra --strict-markers"
 
 [dependency-groups]
+# Only installed into the Airflow image's LendStack environment: the helper libraries Airflow's
+# @task.external_python needs to start a task in a separate Python environment.
+airflow-task = [
+    "pendulum>=3.0",
+]
 dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",

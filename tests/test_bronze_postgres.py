@@ -148,10 +148,17 @@ def test_rerunning_the_newest_day_gives_identical_data(nightly):
     assert after == before
 
 
-def test_an_old_day_of_a_changed_table_is_refused_not_silently_damaged(nightly):
+def test_rerunning_an_old_day_of_a_changed_table_leaves_it_unchanged(nightly):
     pg, catalog, days = nightly
-    with pytest.raises(RuntimeError, match="older than the newest load"):
-        load_table(pg, catalog, SPECS["borrowers"], days[3])
+    before = sorted(map(str, rows(catalog, "borrowers", days[3])))
+    load_table(pg, catalog, SPECS["borrowers"], days[3])
+    assert sorted(map(str, rows(catalog, "borrowers", days[3]))) == before
+
+
+def test_an_old_day_that_was_never_loaded_is_refused(nightly):
+    pg, catalog, days = nightly
+    with pytest.raises(RuntimeError, match="was never loaded"):
+        load_table(pg, catalog, SPECS["borrowers"], date(2025, 12, 31))
 
 
 def test_an_old_day_of_an_arrival_table_can_be_rerun(nightly):
