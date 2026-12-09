@@ -171,4 +171,58 @@ table `bronze.payments`, as is (duplicates included), plus two bookkeeping colum
   section. Re-running a day gives identical rows and leaves other days untouched.
 - Real run: 30 days, **1,869 rows in bronze = 1,869 in Postgres**, in 3.4 s. Reloading a day
   twice adds 0 rows. Every load creates a new snapshot (32 loads → 34 snapshots), which the
-  planned clean-up job will expire.
+  clean-up job expires (below).
+
+## Clean-up: old versions and unused files (`ingestion/lakehouse_cleanup.py`)
+
+Iceberg never edits or deletes a file. A load writes new Parquet files and a new version; a
+re-run takes the old file *off the table's list* but leaves it in storage (for undo). Every
+version also writes a new `metadata.json` holding the whole history. So storage only grows.
+
+Where things live, for one table (`bronze.payments`):
+
+```
+Postgres iceberg_catalog.iceberg_tables:  bronze.payments → current metadata.json
+RustFS lakehouse/bronze/payments/
+  metadata/  *.metadata.json      the table of contents; the current one lists the history
+             snap-*.avro          per version: which file lists it uses
+             *.avro               file lists: which Parquet files, in which partitions
+  data/_load_date=2026-01-05/     the rows; after re-runs: 1 file in use + old copies
+```
+
+The daily job (Airflow task `clean_lakehouse`, newest run only, after all bronze loads):
+
+1. **Expire versions older than 7 days** (PyIceberg `expire_snapshots`; the current version is
+   always kept). This only edits the history list.
+2. **Build the keep list** by following the pointers of every kept version:
+   metadata.json → snap-*.avro → *.avro → Parquet.
+3. **Delete every file in the table's folder that is not on the keep list and is older than
+   1 day.** The margin protects a load that is running right now: it has uploaded files it has
+   not added to the table yet. (PyIceberg 0.12 deletes no files itself, so this part is ours.)
+
+Not touched: the landing zone (the raw backup) and any data the current version reads.
+Retention per layer: [ADR 0006](adr/0006-retention-per-layer.md).
+
+**Result** on the 90-day bronze (one-off run with `keep=0`, because no version was 7 days old
+yet):
+
+| | before | after |
+|---|---|---|
+| versions | 1,389 | 11 (1 per table) |
+| files deleted | | 3,253 |
+| size of bronze | 79.1 MB | **11.2 MB** (−86%) |
+| rows | 171,887 | 171,887: **715/715 per-day fingerprints identical** |
+
+A second run deletes nothing. Even with the normal 7-day window, the first dry run found 209
+files to delete: `metadata.json` files so old that Iceberg itself had dropped them from its log
+(it remembers the last 100).
+
+What's left: 795 data files + their file lists. One small file per table per day, so a later
+**compaction** (merging small files and file lists) is the next saving; it pays off once streaming
+writes many small files (Phase 3).
+
+```bash
+make lakehouse-cleanup dry=1        # report only
+make lakehouse-cleanup              # keep 7 days of versions
+make lakehouse-cleanup keep=0       # keep only the current version (demo)
+```

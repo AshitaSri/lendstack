@@ -109,3 +109,6 @@ backfill: ## Re-run a range of days through Airflow (e.g. make backfill from=202
 
 bronze-landing: env ## Load new FRED and CFPB landing files into bronze (needs postgres + rustfs)
 	uv run $(ENV_FILE) python -m ingestion.bronze_landing
+
+lakehouse-cleanup: env ## Drop Iceberg versions older than 7 days + unused files (dry=1: report only; keep=DAYS)
+	uv run $(ENV_FILE) python -m ingestion.lakehouse_cleanup $(if $(dry),--dry-run,) $(if $(keep),--keep-days $(keep),)

@@ -9,7 +9,8 @@ simulate_bank_day ──┬──► bronze_postgres      (7 lending tables)
                     └──► bronze_processor     (CSV: load or quarantine)
 
 latest_only ──┬──► ingest_fred ──┐
-              └──► ingest_cfpb ──┴──► bronze_landing   (APIs → landing → bronze)
+              ├──► ingest_cfpb ──┴──► bronze_landing   (APIs → landing → bronze)
+              └──► clean_lakehouse  (after ALL bronze loads: versions > 7 days + unused files)
 ```
 
 ## Design
@@ -20,6 +21,7 @@ latest_only ──┬──► ingest_fred ──┐
 | **`start_date` 2026-01-01 → `end_date` 2026-05-06, `catchup=True`** | the bank lives on its own calendar (the first 90 business days of 2026). Catchup = Airflow's built-in backfill: one run per day, in order, then it stops. It never schedules real-calendar dates the bank isn't at. |
 | **Tasks run in LendStack's own Python environment** (`@task.external_python`, `/opt/lendstack/.venv`, built from `uv.lock` in `infra/airflow/Dockerfile`) | our libraries (PyIceberg, PyArrow, Faker...) never clash with Airflow's. That environment also needs Airflow's runner helper `pendulum`, kept in the `airflow-task` dependency group. |
 | **`latest_only` before the API tasks** | FRED and CFPB return *today's* data, so a backfill must not call them once per replayed day; they and `bronze_landing` are skipped on old runs |
+| **`clean_lakehouse` last, newest run only** | "7 days" is real clock time, not the bank's day, so a 90-day backfill must not run it 90 times; and it must not delete files while a load is still writing (ADR 0006) |
 | **Every task is safe to re-run** | `simulate_bank_day` does nothing if the day was already simulated; bronze loads replace their day's partition; for changed tables, an already-loaded old day is kept as it is |
 | **`retries=0` on `simulate_bank_day`**, `retries=1` (1 min) elsewhere | "wrong day" never heals itself; network/IO hiccups can |
 | `max_active_tasks=2` | memory: Airflow's container is capped at 2 GB |
@@ -63,4 +65,5 @@ Bronze after 90 days:
 make up                                     # Postgres, MongoDB, RustFS, Airflow
 make dag-test task=bronze_postgres day=2026-01-05   # run ONE task by hand
 make backfill from=2026-01-01 to=2026-03-06         # re-run a range of days (already-done runs too)
+make lakehouse-cleanup dry=1                        # what the clean-up would delete
 ```

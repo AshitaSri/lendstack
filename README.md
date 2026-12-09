@@ -65,7 +65,9 @@ flowchart LR
 - **Phase 1 (in progress):** the fake lender's sources: the lending database, a simulator that runs
   business days with deliberate mess and an answer key, the payment processor's daily CSV files,
   borrower activity events in MongoDB, and API loaders for real interest rates (FRED) and
-  real consumer complaints (CFPB) into an S3 landing zone.
+  real consumer complaints (CFPB) into an S3 landing zone. A nightly Airflow DAG loads all of
+  it into bronze Iceberg tables (90 days; re-runs proven identical), and a daily clean-up keeps
+  7 days of table versions (bronze 79 MB → 11 MB, data unchanged).
 
 The rest of the diagram is built phase by phase; each phase adds its results below.
 
@@ -104,6 +106,7 @@ the decision, the alternatives, and what it costs us.
 | [0003](docs/adr/0003-plain-sql-migrations.md) | Plain SQL migration files with a small Python runner |
 | [0004](docs/adr/0004-deliberate-mess-with-an-answer-key.md) | Deliberately messy source data, with an answer key |
 | [0005](docs/adr/0005-iceberg-catalog-in-postgres-with-pyiceberg.md) | Iceberg tables via PyIceberg, catalog stored in Postgres |
+| [0006](docs/adr/0006-retention-per-layer.md) | Retention per layer: landing kept, bronze keeps 7 days of versions |
 
 The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
 How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).

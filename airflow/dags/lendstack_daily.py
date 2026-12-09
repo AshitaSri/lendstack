@@ -10,6 +10,8 @@
 - Every task is safe to re-run: clearing an old run changes nothing that's already right.
 - The real-world APIs (FRED, CFPB) only run on the newest run (latest_only): a 90-day
   backfill must not call them 90 times for the same "today".
+- Last, on the newest run only: clean the lakehouse (drop table versions older than 7 days and
+  the files nothing uses any more). Housekeeping follows the real clock, not the bank's day.
 """
 
 from datetime import datetime, timedelta
@@ -156,6 +158,22 @@ def lendstack_daily():
         landing, catalog = S3Landing(), get_catalog()
         return {s.table: load_new_files(landing, catalog, s) for s in SOURCES}
 
+    @task.external_python(python=LENDSTACK_PYTHON)
+    def clean_lakehouse() -> dict:
+        import sys
+
+        sys.path.insert(0, "/opt/lendstack")
+        from ingestion.catalog import WAREHOUSE_BUCKET, get_catalog
+        from ingestion.lakehouse_cleanup import clean_namespace, report
+        from ingestion.landing import S3Landing
+
+        results = clean_namespace(get_catalog(), S3Landing(bucket=WAREHOUSE_BUCKET).s3)
+        print(report(results))
+        return {
+            r.table: {"files_deleted": r.files_deleted, "bytes_freed": r.bytes_freed}
+            for r in results
+        }
+
     simulate = simulate_bank_day("{{ ds }}")
     postgres = bronze_postgres("{{ ds }}")
     mongo = bronze_mongo("{{ ds }}")
@@ -165,11 +183,15 @@ def lendstack_daily():
     fred = ingest_fred()
     cfpb = ingest_cfpb()
     landing = bronze_landing()
+    cleanup = clean_lakehouse()
 
     # Two independent chains: the bank's day, then its three bronze loads;
     # and (newest run only) the two API downloads, then their landing files into bronze.
     simulate >> [postgres, mongo, processor]
     latest >> [fred, cfpb] >> landing
+    # Clean-up: newest run only (latest_only skips it on old runs), after every bronze load.
+    latest >> cleanup
+    [postgres, mongo, processor, landing] >> cleanup
 
 
 lendstack_daily()
