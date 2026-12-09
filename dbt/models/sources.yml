@@ -1,0 +1,19 @@
+version: 2
+
+# Bronze: raw Iceberg tables written by the Python loaders (ingestion/). dbt only reads them.
+sources:
+  - name: bronze
+    database: lakehouse
+    schema: bronze
+    tables:
+      - name: loan_products
+      - name: borrowers
+      - name: loans
+      - name: escrow_accounts
+      - name: payments
+      - name: escrow_disbursements
+      - name: loan_delinquency_daily
+      - name: borrower_events
+      - name: processor_payments
+      - name: fred_observations
+      - name: cfpb_complaints

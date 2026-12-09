@@ -56,3 +56,9 @@ database, S3-compatible object storage for the lakehouse, and an orchestrator.
 - RustFS is newer than MinIO. If Iceberg or Trino hits an S3 compatibility gap, switch the image
   to `pgsty/minio` (and the env var names), and record it in a new ADR.
 - Only start what a task needs: `make up s=postgres`, and `make stop` when done.
+
+## Update 2026-12-09: Trino added, caps rebalanced
+
+Trino (768 MB) joined the stack for dbt. Caps were rebalanced from measured usage so the total
+stays 3.5 GB: Postgres and RustFS 512 → 384 MB, Airflow 2 GB → 1.5 GB. A load test showed 0
+out-of-memory kills. Details in [ADR 0008](0008-dbt-on-trino-for-silver-and-gold.md).

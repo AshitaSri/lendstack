@@ -1,0 +1,15 @@
+# How dbt reaches Trino. No secrets here: Trino listens on 127.0.0.1 only, without a password.
+# Inside Docker (Airflow), TRINO_HOST/TRINO_PORT point at the trino service instead.
+lendstack:
+  target: local
+  outputs:
+    local:
+      type: trino
+      method: none
+      user: lendstack
+      host: "{{ env_var('TRINO_HOST', 'localhost') }}"
+      port: "{{ env_var('TRINO_PORT', '8081') | int }}"
+      http_scheme: http
+      database: lakehouse   # the Trino catalog = our Iceberg lakehouse
+      schema: silver        # default; models set their own (silver / gold)
+      threads: 2

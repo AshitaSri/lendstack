@@ -1,0 +1,19 @@
+# LendStack's transformations: bronze (raw Iceberg tables) -> silver (clean) -> gold (star schema).
+# dbt writes SQL models; Trino runs them against the lakehouse (ADR 0008).
+name: lendstack
+version: "1.0.0"
+profile: lendstack
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  lendstack:
+    silver:
+      +schema: silver
+      +materialized: table
+    gold:
+      +schema: gold
+      +materialized: table

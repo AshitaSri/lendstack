@@ -1,6 +1,7 @@
 # LendStack local stack. Start with `make up`, pause with `make stop`.
 #
-# - Memory: Docker has ~4 GB on this laptop, so every service has a cap (3 GB in total).
+# - Memory: Docker's VM has ~3.8 GB on this laptop, so every service has a cap (3.5 GB in total;
+#   caps are rebalanced from measured usage, see ADR 0002 and ADR 0008).
 # - Ports are bound to 127.0.0.1: only this laptop can reach them, not the local network.
 # - Secrets come from .env (created by `make env`, ignored by git). See .env.example.
 
@@ -11,7 +12,7 @@ services:
   # and Airflow's own bookkeeping (db "airflow"), on one server to save RAM.
   postgres:
     image: postgres:17-alpine
-    mem_limit: 512m
+    mem_limit: 384m # uses ~90 MB at rest
     environment:
       POSTGRES_USER: lendstack
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -31,7 +32,7 @@ services:
   # S3-compatible object storage: where the lakehouse files (Iceberg) will live.
   rustfs:
     image: rustfs/rustfs:1.0.7
-    mem_limit: 512m
+    mem_limit: 384m # uses ~40 MB at rest
     environment:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: 0.0.0.0:9000
@@ -59,7 +60,7 @@ services:
       dockerfile: infra/airflow/Dockerfile
     image: lendstack-airflow:3.3.2
     command: standalone
-    mem_limit: 2g
+    mem_limit: 1536m # ~1 GB at rest; peak with 2 tasks measured in ADR 0008
     depends_on:
       postgres:
         condition: service_healthy
@@ -126,6 +127,31 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  # SQL engine over the lakehouse: dbt builds silver and gold with it (ADR 0008).
+  # Uses the same Iceberg catalog (Postgres) and files (RustFS) as the Python loaders.
+  trino:
+    image: trinodb/trino:484
+    mem_limit: 768m # Java takes ~80% of the cap as heap; enough for LendStack's data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+    ports:
+      - "127.0.0.1:8081:8080" # 8080 is Airflow's
+    volumes:
+      - ./infra/trino/catalog/lakehouse.properties:/etc/trino/catalog/lakehouse.properties:ro
+    healthcheck:
+      test: ["CMD", "/usr/lib/trino/bin/health-check"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
 
 volumes:
   postgres-data:

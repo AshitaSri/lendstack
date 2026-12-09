@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_TEXT = (REPO_ROOT / "compose.yaml").read_text()
 SERVICES = yaml.safe_load(COMPOSE_TEXT)["services"]
 
-# Docker gets ~4 GB on this laptop; keep ~0.5 GB for Docker's own VM.
+# Docker's VM has ~3.8 GB on this laptop; keep ~0.3 GB for the VM itself.
 MEMORY_BUDGET_BYTES = int(3.5 * 1024**3)
 SECRET_WORDS = ("PASSWORD", "SECRET", "FERNET", "SQL_ALCHEMY_CONN")
 
@@ -22,7 +22,7 @@ def to_bytes(size: str) -> int:
 
 
 def test_core_services_are_defined():
-    assert {"postgres", "rustfs", "airflow", "mongo"} <= set(SERVICES)
+    assert {"postgres", "rustfs", "airflow", "mongo", "trino"} <= set(SERVICES)
 
 
 @pytest.mark.parametrize("name", SERVICES)
