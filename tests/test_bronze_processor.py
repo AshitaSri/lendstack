@@ -35,6 +35,11 @@ def test_a_good_file_passes():
     assert check_contract(csv_text(HEADER, LINE_1, LINE_2, TRAILER_2)) == []
 
 
+def test_an_empty_day_passes():
+    """A quiet day: no payments, but a correct "0 lines" trailer. Empty is not broken."""
+    assert check_contract(csv_text(HEADER, 'TRAILER,0,,"$0.00",')) == []
+
+
 def test_a_missing_column_fails():
     broken = csv_text("txn_id,loan_no,paid_on,method", "TXN-1,LN-00000001,01/05/2026,ACH")
     assert check_contract(broken) == ["header is not txn_id,loan_no,paid_on,amount,method"]
