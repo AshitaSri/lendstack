@@ -62,13 +62,14 @@ flowchart LR
 
 **Built so far:**
 - **Phase 0:** repo, tooling, local stack (Postgres, RustFS, Airflow, MongoDB), CI.
-- **Phase 1 (in progress):** the fake lender's sources: the lending database, a simulator that runs
+- **Phase 1 ✅:** the fake lender's sources: the lending database, a simulator that runs
   business days with deliberate mess and an answer key, the payment processor's daily CSV files,
   borrower activity events in MongoDB, and API loaders for real interest rates (FRED) and
   real consumer complaints (CFPB) into an S3 landing zone. A nightly Airflow DAG loads all of
   it into bronze Iceberg tables (90 days; re-runs proven identical), and a daily clean-up keeps
   7 days of table versions (bronze 79 MB → 11 MB, data unchanged). Three indexes on the lending
   database cut the heaviest queries' reads by 11–60× (measured with `EXPLAIN ANALYZE`).
+  What I learned, one line per concept: [docs/phase-1-lessons.md](docs/phase-1-lessons.md).
 
 The rest of the diagram is built phase by phase; each phase adds its results below.
 
@@ -87,11 +88,26 @@ Each phase adds its numbers here. Numbers are measured, not estimated.
 | CI on every push | **~14 s** from start to green |
 | Airflow smoke DAG | runs end to end in ~5 s |
 
-<!-- Phase 1+: results tables go here (delinquency query, privacy scores, eval tables, ...) -->
+### Phase 1 — Sources → bronze ✅
+
+| What | Result |
+|---|---|
+| Simulated lender | **90 business days** (2026-01-01 → 2026-05-06), ~1,000 loans to start; seeded, so the same data every time |
+| Sources | **5**: Postgres (7 tables), MongoDB events, payment processor CSV files, FRED API (interest rates), CFPB API (complaints) |
+| Bronze | **11 Iceberg tables, 171,887 rows**, loaded by a nightly Airflow DAG (~13 s per day) |
+| Re-runs are safe | 46 days re-run through Airflow: **715 of 715** per-day table fingerprints identical |
+| Broken processor files | **14 of 14 quarantined, 0 false alarms**, checked against the simulator's answer key |
+| Deliberate mess recorded in the answer key | 352 events of 8 kinds (late payments, duplicates, missing fields, broken files...), for scoring data quality in Phase 2 |
+| Lakehouse clean-up | old versions + unused files: bronze **79.1 MB → 11.2 MB**, data unchanged |
+| Indexes on the lending database | heaviest queries read **11–60× fewer pages** ([performance.md](docs/performance.md)) |
+| Automated tests | **247**, CI green on every push |
+
+<!-- Phase 2+: results tables go here (delinquency query, privacy scores, eval tables, ...) -->
 
 ## 4. Demo
 
-_Coming with Phase 1: a simulated business day landing in the lakehouse._
+Phase 1: start the stack with `make up`, open Airflow at http://localhost:8080 and run the
+`lendstack_daily` DAG. Each run simulates one business day and loads it into bronze.
 
 <!-- Later: 3-minute video + screenshots (Airflow, dashboards, veil audit log, copilot). -->
 
@@ -108,6 +124,7 @@ the decision, the alternatives, and what it costs us.
 | [0004](docs/adr/0004-deliberate-mess-with-an-answer-key.md) | Deliberately messy source data, with an answer key |
 | [0005](docs/adr/0005-iceberg-catalog-in-postgres-with-pyiceberg.md) | Iceberg tables via PyIceberg, catalog stored in Postgres |
 | [0006](docs/adr/0006-retention-per-layer.md) | Retention per layer: landing kept, bronze keeps 7 days of versions |
+| [0007](docs/adr/0007-own-loaders-instead-of-airbyte.md) | Hand-written loaders instead of Airbyte (build vs buy) |
 
 The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
 How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).
