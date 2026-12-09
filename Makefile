@@ -65,6 +65,9 @@ reset: ## DANGER: remove containers AND delete all local data volumes
 db-migrate: .env ## Create/upgrade the lending tables in Postgres
 	uv run $(ENV_FILE) python -m simulator.migrate
 
+db-tune: env ## Measure the 3 heaviest queries without vs with their indexes (needs postgres)
+	uv run $(ENV_FILE) python -m simulator.query_tuning
+
 db-shell: ## Open a SQL prompt on the lending database
 	docker compose exec postgres psql -U lendstack -d lendstack
 

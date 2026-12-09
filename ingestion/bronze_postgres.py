@@ -54,7 +54,13 @@ SPECS = {t.name: t for t in TABLES}
 WHERE = {
     # By ARRIVAL date, not payment date: a payment paid Monday but recorded Wednesday is only
     # in the database from Wednesday, so Wednesday's load is the only one that can pick it up.
-    "arrival": "where (created_at at time zone 'UTC')::date = %(day)s",
+    # Written as a time range on the bare column (midnight to midnight, UTC), not as
+    # "(created_at at time zone 'UTC')::date = day": same rows, but only this form can use the
+    # index on created_at (migration 0006, docs/performance.md).
+    "arrival": """
+        where created_at >= %(day)s::timestamp at time zone 'UTC'
+          and created_at < (%(day)s::date + 1)::timestamp at time zone 'UTC'
+    """,
     # Rows that changed after the previous load and up to this load's day.
     # %(since)s = the previous load's day (NO_PREVIOUS_LOAD on the first load), %(day)s = this day.
     "changed": """

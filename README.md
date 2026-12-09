@@ -67,7 +67,8 @@ flowchart LR
   borrower activity events in MongoDB, and API loaders for real interest rates (FRED) and
   real consumer complaints (CFPB) into an S3 landing zone. A nightly Airflow DAG loads all of
   it into bronze Iceberg tables (90 days; re-runs proven identical), and a daily clean-up keeps
-  7 days of table versions (bronze 79 MB → 11 MB, data unchanged).
+  7 days of table versions (bronze 79 MB → 11 MB, data unchanged). Three indexes on the lending
+  database cut the heaviest queries' reads by 11–60× (measured with `EXPLAIN ANALYZE`).
 
 The rest of the diagram is built phase by phase; each phase adds its results below.
 
@@ -112,6 +113,7 @@ The lending database's tables and rules: [docs/data-model.md](docs/data-model.md
 How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).
 How the lakehouse works (Iceberg, catalog, layers): [docs/lakehouse.md](docs/lakehouse.md).
 The nightly Airflow pipeline: [docs/airflow.md](docs/airflow.md).
+Query tuning with indexes (before/after): [docs/performance.md](docs/performance.md).
 How data is loaded from each source (starting with the FRED API): [docs/ingestion.md](docs/ingestion.md).
 
 ## 6. Run it locally
