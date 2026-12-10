@@ -10,6 +10,8 @@
 - Every task is safe to re-run: clearing an old run changes nothing that's already right.
 - The real-world APIs (FRED, CFPB) only run on the newest run (latest_only): a 90-day
   backfill must not call them 90 times for the same "today".
+- Then, on the newest run only: dbt builds and tests silver and gold on Trino (a failed data
+  test fails the task, so nothing downstream trusts bad numbers).
 - Last, on the newest run only: clean the lakehouse (drop table versions older than 7 days and
   the files nothing uses any more). Housekeeping follows the real clock, not the bank's day.
 """
@@ -158,6 +160,16 @@ def lendstack_daily():
         landing, catalog = S3Landing(), get_catalog()
         return {s.table: load_new_files(landing, catalog, s) for s in SOURCES}
 
+    @task.bash
+    def dbt_build() -> str:
+        # Silver and gold are rebuilt from bronze (gold's big fact table incrementally), then
+        # every dbt test runs. Exit code != 0 (a failed test) fails this task.
+        return (
+            "/opt/lendstack/.venv/bin/dbt build"
+            " --project-dir /opt/lendstack/dbt --profiles-dir /opt/lendstack/dbt"
+            " --target-path /tmp/dbt/target --log-path /tmp/dbt/logs"
+        )
+
     @task.external_python(python=LENDSTACK_PYTHON)
     def clean_lakehouse() -> dict:
         import sys
@@ -183,15 +195,17 @@ def lendstack_daily():
     fred = ingest_fred()
     cfpb = ingest_cfpb()
     landing = bronze_landing()
+    transform = dbt_build()
     cleanup = clean_lakehouse()
 
     # Two independent chains: the bank's day, then its three bronze loads;
     # and (newest run only) the two API downloads, then their landing files into bronze.
     simulate >> [postgres, mongo, processor]
     latest >> [fred, cfpb] >> landing
-    # Clean-up: newest run only (latest_only skips it on old runs), after every bronze load.
-    latest >> cleanup
-    [postgres, mongo, processor, landing] >> cleanup
+    # Newest run only (latest_only skips these on old runs): once every bronze load is done,
+    # dbt builds silver + gold, then the lakehouse is cleaned.
+    latest >> [transform, cleanup]
+    [postgres, mongo, processor, landing] >> transform >> cleanup
 
 
 lendstack_daily()

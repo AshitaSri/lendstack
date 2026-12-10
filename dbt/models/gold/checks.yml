@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: reconcile_payments_vs_processor
+    description: Our payments vs the payment processor's settlement files, one row per reference.
+    columns:
+      - name: external_ref
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [matched, no_processor_file]
+                # anything else (amount/day mismatch, missing on either side) fails the build
+
+  - name: load_volume_checks
+    description: Daily row counts of the delinquency load vs the previous business day.
+    columns:
+      - name: as_of_date
+        data_tests: [unique]

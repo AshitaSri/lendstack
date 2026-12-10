@@ -70,6 +70,11 @@ flowchart LR
   7 days of table versions (bronze 79 MB → 11 MB, data unchanged). Three indexes on the lending
   database cut the heaviest queries' reads by 11–60× (measured with `EXPLAIN ANALYZE`).
   What I learned, one line per concept: [docs/phase-1-lessons.md](docs/phase-1-lessons.md).
+- **Phase 2 ✅:** dbt on Trino turns bronze into silver (cleaned, deduplicated, typed, personal
+  data hashed or generalised) and gold (a star schema with borrower history as SCD Type 2), and
+  answers "delinquency rate by month and product". Every cleaning step is scored against the
+  simulator's answer key; payments reconcile with the processor's files and with the source
+  systems to the cent. Lessons: [docs/phase-2-lessons.md](docs/phase-2-lessons.md).
 
 The rest of the diagram is built phase by phase; each phase adds its results below.
 
@@ -102,7 +107,19 @@ Each phase adds its numbers here. Numbers are measured, not estimated.
 | Indexes on the lending database | heaviest queries read **11–60× fewer pages** ([performance.md](docs/performance.md)) |
 | Automated tests | **247**, CI green on every push |
 
-<!-- Phase 2+: results tables go here (delinquency query, privacy scores, eval tables, ...) -->
+### Phase 2 — Silver + gold, scored and reconciled ✅
+
+| What | Result |
+|---|---|
+| Silver + gold | **12 silver + 9 gold tables** built by dbt on Trino, **95 data tests + 2 unit tests**, run nightly by Airflow |
+| Cleaning scored against the answer key | **10 of 10 checks perfect**: 22/22 duplicate payments removed, 142/142 late arrivals flagged, 59/59 repeated processor lines removed, 44/44 blank methods flagged, 8/8 + 5/5 missing contact details flagged, 47/47 borrowers who moved detected; 0 real records lost |
+| Personal data in silver/gold | **none raw**: SSN, email, phone, address as keyed hashes; names dropped; birth year and 3-digit ZIP only (enforced by tests) |
+| The Phase 2 question | delinquency rate by month and product (e.g. personal loans peak at **5.4%** 30+ days late in March); [table](docs/lakehouse.md#gold-the-star-schema-and-the-answer-dbtmodelsgold) |
+| Payments vs processor files | **4,584 matched**, 585 on quarantined-file days flagged as uncheckable, **0 mismatches** |
+| Source systems vs lakehouse | 10 checks exact: payments **$22,845,775.14** and loan balances **$290,218,926.14** to the cent |
+| Incremental fact table | re-run touches 4,103 of 108,612 rows; result identical |
+
+<!-- Phase 3+: results tables go here (streaming, privacy scores, eval tables, ...) -->
 
 ## 4. Demo
 

@@ -10,7 +10,8 @@ simulate_bank_day ──┬──► bronze_postgres      (7 lending tables)
 
 latest_only ──┬──► ingest_fred ──┐
               ├──► ingest_cfpb ──┴──► bronze_landing   (APIs → landing → bronze)
-              └──► clean_lakehouse  (after ALL bronze loads: versions > 7 days + unused files)
+              ├──► dbt_build        (after ALL bronze loads: silver + gold + 118 tests on Trino)
+              └──► clean_lakehouse  (after dbt_build: versions > 7 days + unused files)
 ```
 
 ## Design

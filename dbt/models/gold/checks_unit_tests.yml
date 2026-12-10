@@ -1,0 +1,53 @@
+version: 2
+
+# dbt UNIT tests: run the model's SQL on a few made-up input rows and compare the output with the
+# expected answer. They prove the logic itself (e.g. that the alarm CAN fire), which real data
+# rarely exercises. Data tests (in checks.yml) check the real tables instead.
+unit_tests:
+  - name: volume_alarm_fires_on_a_big_drop
+    model: load_volume_checks
+    given:
+      - input: ref('loan_delinquency_daily')
+        rows:
+          - {as_of_date: 2026-01-05}
+          - {as_of_date: 2026-01-05}
+          - {as_of_date: 2026-01-05}
+          - {as_of_date: 2026-01-05}
+          - {as_of_date: 2026-01-06}
+          - {as_of_date: 2026-01-06}
+          - {as_of_date: 2026-01-06}
+          - {as_of_date: 2026-01-06}
+          - {as_of_date: 2026-01-07}
+          - {as_of_date: 2026-01-07}
+    expect:
+      rows:
+        - {as_of_date: 2026-01-05, rows_loaded: 4, is_anomaly: null}
+        - {as_of_date: 2026-01-06, rows_loaded: 4, is_anomaly: false}
+        - {as_of_date: 2026-01-07, rows_loaded: 2, is_anomaly: true}
+
+  - name: reconciliation_gives_every_status
+    model: reconcile_payments_vs_processor
+    given:
+      - input: ref('payments')
+        rows:
+          - {external_ref: A, amount: 100.00, recorded_at: "2026-01-05 09:00:00 UTC"}
+          - {external_ref: B, amount: 200.00, recorded_at: "2026-01-05 09:00:00 UTC"}
+          - {external_ref: C, amount: 300.00, recorded_at: "2026-01-05 09:00:00 UTC"}
+          - {external_ref: D, amount: 400.00, recorded_at: "2026-01-06 09:00:00 UTC"}
+          - {external_ref: F, amount: 600.00, recorded_at: "2026-01-07 09:00:00 UTC"}
+      - input: ref('processor_payments')
+        rows:
+          - {external_ref: A, amount: 100.00, loaded_on: 2026-01-05}
+          - {external_ref: B, amount: 250.00, loaded_on: 2026-01-05}
+          - {external_ref: E, amount: 500.00, loaded_on: 2026-01-05}
+          - {external_ref: F, amount: 600.00, loaded_on: 2026-01-08}
+          - {external_ref: G, amount: 700.00, loaded_on: 2026-01-07}
+    expect:
+      rows:
+        - {external_ref: A, status: matched}
+        - {external_ref: B, status: amount_mismatch}
+        - {external_ref: C, status: only_in_lender}
+        - {external_ref: D, status: no_processor_file}
+        - {external_ref: E, status: only_in_processor}
+        - {external_ref: F, status: day_mismatch}
+        - {external_ref: G, status: only_in_processor}

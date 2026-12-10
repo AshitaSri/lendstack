@@ -225,6 +225,52 @@ in Trino's query history; a production setup would keep the key inside the engin
 Only problems from files that were loaded are expected: the 14 broken processor files were
 quarantined, so their 6 repeated lines and 4 blank methods never reached bronze.
 
+## Gold: the star schema and the answer (`dbt/models/gold/`)
+
+```
+                 dim_date          dim_product
+                     \                 /
+  dim_borrower ── fact_payment     fact_delinquency_daily ── dim_loan
+  (SCD Type 2)        (5,169)          (108,612, incremental)
+                                         │
+                          delinquency_rate_by_month_product   ← the Phase 2 question
+```
+
+| Table | What it is |
+|---|---|
+| `dim_date`, `dim_product`, `dim_loan` | descriptions: calendar attributes, products, each loan's current state (SCD Type 1) |
+| `dim_borrower` | **SCD Type 2**: one row per borrower *version* with `valid_from` / `valid_to` / `is_current`, so facts link to the version true *at the time* (point-in-time join). No raw personal data. |
+| `fact_payment` | one row per real payment, linked to the borrower version true when it was recorded |
+| `fact_delinquency_daily` | one row per loan per business day. **Incremental:** each run deletes and re-inserts only the last 3 days (`delete+insert` on loan + day), so re-runs give the same table. A re-run re-processed 4,103 rows instead of 108,612, and the table fingerprint was unchanged. |
+| `delinquency_rate_by_month_product` | share of active loans 30+ / 90+ days behind at each month end, per product |
+
+**The answer** (rate of active loans 30+ days past due, month end):
+
+| Product | Jan | Feb | Mar | Apr | May 6 |
+|---|---|---|---|---|---|
+| AUTO_60M | 0.0% | 2.2% | 2.7% | 2.6% | 1.6% |
+| MORTGAGE_15Y_FIXED | 0.0% | 1.0% | 2.3% | 2.1% | 2.1% |
+| MORTGAGE_30Y_FIXED | 0.0% | 2.6% | 2.9% | 2.7% | 0.8% |
+| MORTGAGE_5_1_ARM | 0.0% | 0.0% | 1.5% | 1.4% | 2.7% |
+| PERSONAL_36M | 0.0% | 3.3% | 5.4% | 4.3% | 2.7% |
+
+January is 0% because the simulated lender starts with every loan up to date; 90+ days only
+appears from April. May is a partial month.
+
+### Checks that run with every build
+
+| Check | Result |
+|---|---|
+| **Reconciliation: our payments vs the processor's files** (`reconcile_payments_vs_processor`) | 4,584 matched ($20.1M); 585 on the 14 days whose file was quarantined, flagged as "no processor file"; **0** amount, day or missing mismatches. Any other status fails the build. |
+| **Source vs lakehouse** (`make reconcile`, Postgres + MongoDB vs Trino) | 10 checks, all exact: rows per layer, payment money $22,845,775.14, outstanding balance $290,218,926.14 to the cent |
+| **Volume alarm** (`load_volume_checks`) | warns if the newest day's delinquency rows move > 10% vs the previous day; biggest real change 1.9%. (Payments are bunched around due dates, 3–735 a day, so they would trigger false alarms.) |
+| **SCD Type 2 rules** | one current version per borrower; versions never overlap |
+| **dbt unit tests** | made-up inputs prove the volume alarm fires and the reconciliation produces every status |
+
+In total: 12 silver + 9 gold tables, 95 data tests and 2 unit tests (**118 dbt nodes**), run nightly by
+Airflow
+(`dbt_build` task).
+
 ## Clean-up: old versions and unused files (`ingestion/lakehouse_cleanup.py`)
 
 Iceberg never edits or deletes a file. A load writes new Parquet files and a new version; a

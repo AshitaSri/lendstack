@@ -79,6 +79,9 @@ dbt-parse: ## Check every dbt model and YAML file parses (no database needed; ru
 silver-score: env ## Score silver against the simulator's answer key (needs postgres + trino, silver built)
 	uv run $(ENV_FILE) python -m simulator.answer_key
 
+reconcile: env ## Compare source systems with the lakehouse: rows and money (needs postgres, mongo, trino)
+	uv run $(ENV_FILE) python -m ingestion.reconcile
+
 db-tune: env ## Measure the 3 heaviest queries without vs with their indexes (needs postgres)
 	uv run $(ENV_FILE) python -m simulator.query_tuning
 

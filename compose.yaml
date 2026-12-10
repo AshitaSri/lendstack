@@ -92,6 +92,10 @@ services:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
       FRED_API_KEY: ${FRED_API_KEY}
+      # dbt (silver + gold) talks to Trino inside the Docker network; hashes need the key.
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      PII_HASH_KEY: ${PII_HASH_KEY}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -99,6 +103,7 @@ services:
       # LendStack's code and data, at the same place for every task
       - ./simulator:/opt/lendstack/simulator
       - ./ingestion:/opt/lendstack/ingestion
+      - ./dbt:/opt/lendstack/dbt
       - ./data:/opt/lendstack/data
     healthcheck:
       test: ["CMD", "curl", "--fail", "-s", "http://localhost:8080/api/v2/monitor/health"]
