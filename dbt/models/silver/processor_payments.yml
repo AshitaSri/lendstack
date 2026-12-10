@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: processor_payments
+    description: >
+      The payment processor's settlement lines in our types: real dates and amounts, lowercase
+      payment methods, one row per transaction (lines the file repeated are removed). A blank
+      payment method becomes null and is flagged.
+    columns:
+      - name: external_ref
+        description: "The processor's transaction id, i.e. the same reference as payments.external_ref."
+        data_tests: [unique, not_null]
+      - name: loan_number
+        data_tests: [not_null]
+      - name: payment_date
+        data_tests: [not_null]
+      - name: amount
+        data_tests:
+          - not_null
+          - positive
+      - name: payment_method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [ach, card, check, wire]
+      - name: method_missing
+        data_tests: [not_null]

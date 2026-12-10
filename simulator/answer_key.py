@@ -41,11 +41,12 @@ def score(check: str, expected: set[str], found: set[str]) -> Score:
     )
 
 
-def answer_key(pg: psycopg.Connection, kind: str) -> set[str]:
+def answer_key(pg: psycopg.Connection, kind: str, days: set[str] | None = None) -> set[str]:
+    """Record keys of one kind of injected problem; with `days`, only problems on those days."""
     rows = pg.execute(
-        "select record_key from sim_truth.injected_events where kind = %s", (kind,)
+        "select record_key, simulated_day from sim_truth.injected_events where kind = %s", (kind,)
     ).fetchall()
-    return {row[0] for row in rows}
+    return {key for key, day in rows if days is None or day.isoformat() in days}
 
 
 def query_keys(trino_cursor, sql: str) -> set[str]:
@@ -83,15 +84,42 @@ def silver_scores(pg: psycopg.Connection, cur) -> list[Score]:
             answer_key(pg, "late_arriving_payment"),
             query_keys(cur, "select external_ref from silver.payments where arrived_late"),
         ),
+        *processor_scores(pg, cur),
+    ]
+
+
+def processor_scores(pg: psycopg.Connection, cur) -> list[Score]:
+    # Broken files were quarantined and never loaded, so only expect problems from loaded files.
+    loaded_days = query_keys(cur, "select distinct _load_date from bronze.processor_payments")
+    bronze_txns = query_keys(cur, "select distinct txn_id from bronze.processor_payments")
+    silver_txns = query_keys(cur, "select external_ref from silver.processor_payments")
+    return [
+        score(
+            "processor: repeated lines removed",
+            answer_key(pg, "file_duplicate_row", loaded_days),
+            query_keys(
+                cur,
+                "select external_ref from silver.processor_payments"
+                " where repeated_lines_removed > 0",
+            ),
+        ),
+        score("processor: transactions lost", set(), bronze_txns - silver_txns),
+        score(
+            "processor: blank methods flagged",
+            answer_key(pg, "file_blank_method", loaded_days),
+            query_keys(
+                cur, "select external_ref from silver.processor_payments where method_missing"
+            ),
+        ),
     ]
 
 
 def report(scores: list[Score]) -> str:
-    lines = [f"{'check':34} {'expected':>8} {'caught':>7} {'missed':>7} {'false alarms':>13}"]
+    lines = [f"{'check':38} {'expected':>8} {'caught':>7} {'missed':>7} {'false alarms':>13}"]
     for s in scores:
         mark = "OK " if s.perfect else "!! "
         lines.append(
-            f"{mark}{s.check:31} {s.expected:>8} {s.caught:>7} {s.missed:>7} {s.false_alarms:>13}"
+            f"{mark}{s.check:35} {s.expected:>8} {s.caught:>7} {s.missed:>7} {s.false_alarms:>13}"
         )
     return "\n".join(lines)
 
