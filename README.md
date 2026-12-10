@@ -169,6 +169,3 @@ docs/adr/    decision records                  tests/    pytest suite
 ```
 
 ---
-
-_Built as a portfolio project for Data + AI engineering roles. AI-assisted development
-(Claude Code) was used throughout; every design choice is documented in the ADRs._
