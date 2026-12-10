@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: payments
+    description: >
+      One row per real payment: bronze payments with duplicate rows removed (same processor
+      reference written twice). Late-arriving payments are kept and flagged.
+    columns:
+      - name: payment_id
+        data_tests: [unique, not_null]
+      - name: external_ref
+        description: "The payment processor's reference, i.e. the payment's real identity."
+        data_tests: [unique, not_null]
+      - name: loan_id
+        data_tests: [not_null]
+      - name: payment_method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [ach, card, check, wire]
+      - name: amount
+        data_tests: [not_null]
+      - name: arrived_late
+        description: True if the payment reached the database on a later day than it was paid.
+      - name: duplicates_removed
+        description: How many extra copies of this payment bronze had (0 for almost all).

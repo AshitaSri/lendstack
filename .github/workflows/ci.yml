@@ -79,6 +79,11 @@ jobs:
       - name: Lint + tests
         run: make check
 
+      - name: Parse dbt models
+        # Catches SQL/Jinja and YAML mistakes in dbt/ without a database (CI has no Trino or data).
+        # Building and scoring silver/gold runs locally: make dbt-build && make silver-score.
+        run: make dbt-parse
+
       - name: Validate compose.yaml
         # Creates a throwaway .env with random secrets, then asks Docker Compose to parse the file.
         # Catches YAML mistakes and missing variables without starting any containers.
