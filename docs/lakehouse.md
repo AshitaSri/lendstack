@@ -186,6 +186,10 @@ simulator's answer key (caught / missed / false alarms). Engine choice: ADR 0008
 | `borrower_versions` | every captured version of every borrower, **personal data protected** (below) |
 | `borrowers`, `loans`, `escrow_accounts` | the latest version of each record (bronze keeps one row per change) |
 | `loan_products`, `escrow_disbursements` | typed copies |
+| `loan_delinquency_daily` | typed copy, one row per loan per day (tested) |
+| `borrower_events` | the JSON payload read into typed columns per event type (device, email opened, call outcome...); a test catches fields that silently come out empty |
+| `fred_observations` | latest download per series and date (look-back windows download recent values again); FRED's `"."` → null |
+| `cfpb_complaints` | latest download per complaint; ISO dates → dates, "Yes"/"No" → boolean; consumer ZIP not kept |
 
 **Personal data:** silver never holds raw personal data.
 
@@ -216,6 +220,7 @@ in Trino's query history; a production setup would keep the key inside the engin
 | borrowers: missing emails flagged | 8 | 8 | 0 | 0 |
 | borrowers: missing phones flagged | 5 | 5 | 0 | 0 |
 | borrowers: address changes detected | 47 people (48 moves) | 47 | 0 | 0 |
+| events: a profile update logged for every mover (second, independent source) | 47 | 47 | 0 | 0 |
 
 Only problems from files that were loaded are expected: the 14 broken processor files were
 quarantined, so their 6 repeated lines and 4 blank methods never reached bronze.

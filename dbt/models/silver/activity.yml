@@ -1,0 +1,65 @@
+version: 2
+
+models:
+  - name: loan_delinquency_daily
+    description: How far behind each active loan was, one row per loan per business day.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [loan_id, as_of_date]
+    columns:
+      - name: loan_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('loans')
+                field: loan_id
+      - name: days_past_due
+        data_tests: [not_null]
+      - name: delinquency_bucket
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [current, 1-29, 30-59, 60-89, 90-119, 120+]
+
+  - name: borrower_events
+    description: Borrower activity with the JSON payload read into typed columns.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: event_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [portal_login, email, call, profile_update]
+      - name: borrower_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('borrowers')
+                field: borrower_id
+
+  - name: fred_observations
+    description: Interest rates from FRED, latest download per series and date.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [series_id, observation_date]
+    columns:
+      - name: series_id
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [MORTGAGE30US, MORTGAGE15US, DGS10, FEDFUNDS]
+
+  - name: cfpb_complaints
+    description: Public CFPB complaints about lenders, latest download per complaint.
+    columns:
+      - name: complaint_id
+        data_tests: [unique, not_null]
+      - name: date_received
+        data_tests: [not_null]
+      - name: timely_response
+        data_tests: [not_null]

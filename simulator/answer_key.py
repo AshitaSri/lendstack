@@ -137,6 +137,16 @@ def borrower_scores(pg: psycopg.Connection, cur) -> list[Score]:
                 " group by borrower_id having count(distinct address_hash) > 1",
             ),
         ),
+        # A second, independent source: the CRM logs a profile_update event when someone moves.
+        score(
+            "events: profile updates for movers",
+            answer_key(pg, "address_change"),
+            query_keys(
+                cur,
+                "select borrower_id from silver.borrower_events"
+                " where event_type = 'profile_update'",
+            ),
+        ),
     ]
 
 
