@@ -67,14 +67,14 @@ db-migrate: .env ## Create/upgrade the lending tables in Postgres
 
 DBT_DIRS := --project-dir dbt --profiles-dir dbt
 
-dbt-debug: ## Check that dbt can reach Trino (needs postgres + rustfs + trino)
-	uv run dbt debug $(DBT_DIRS)
+dbt-debug: env ## Check that dbt can reach Trino (needs postgres + rustfs + trino)
+	uv run $(ENV_FILE) dbt debug $(DBT_DIRS)
 
-dbt-build: ## Build and test silver + gold with dbt (s=<selector> for a subset, e.g. s=silver)
-	uv run dbt build $(DBT_DIRS) $(if $(s),--select $(s),)
+dbt-build: env ## Build and test silver + gold with dbt (s=<selector> for a subset, e.g. s=silver)
+	uv run $(ENV_FILE) dbt build $(DBT_DIRS) $(if $(s),--select $(s),)
 
 dbt-parse: ## Check every dbt model and YAML file parses (no database needed; runs in CI)
-	uv run dbt parse $(DBT_DIRS)
+	uv run $(ENV_FILE) dbt parse $(DBT_DIRS)
 
 silver-score: env ## Score silver against the simulator's answer key (needs postgres + trino, silver built)
 	uv run $(ENV_FILE) python -m simulator.answer_key

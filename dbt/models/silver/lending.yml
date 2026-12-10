@@ -1,0 +1,102 @@
+version: 2
+
+models:
+  - name: borrower_versions
+    description: >
+      Every captured version of every borrower, personal data protected: SSN, email, phone and
+      address as keyed hashes, birth year instead of birth date, 3-digit ZIP, no names.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [borrower_id, valid_from]
+    columns:
+      - name: borrower_id
+        data_tests: [not_null]
+      - name: ssn_hash
+        data_tests: [not_null]
+      - name: address_hash
+        data_tests: [not_null]
+
+  - name: borrowers
+    description: The current version of each borrower (personal data protected).
+    columns:
+      - name: borrower_id
+        data_tests: [unique, not_null]
+      - name: ssn_hash
+        description: One SSN = one person, so the hash must be unique too.
+        data_tests: [unique, not_null]
+      - name: email_missing
+        data_tests: [not_null]
+      - name: phone_missing
+        data_tests: [not_null]
+
+  - name: loans
+    description: The current version of each loan.
+    columns:
+      - name: loan_id
+        data_tests: [unique, not_null]
+      - name: loan_number
+        data_tests: [unique, not_null]
+      - name: borrower_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('borrowers')
+                field: borrower_id
+      - name: product_code
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('loan_products')
+                field: product_code
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [active, paid_off, charged_off]
+      - name: current_balance
+        data_tests: [not_null]
+
+  - name: loan_products
+    description: The product list as of the latest load.
+    columns:
+      - name: product_code
+        data_tests: [unique, not_null]
+      - name: loan_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [mortgage, auto, personal]
+
+  - name: escrow_accounts
+    description: The current version of each escrow account (one per mortgage).
+    columns:
+      - name: escrow_account_id
+        data_tests: [unique, not_null]
+      - name: loan_id
+        data_tests:
+          - unique
+          - relationships:
+              arguments:
+                to: ref('loans')
+                field: loan_id
+
+  - name: escrow_disbursements
+    description: Tax and insurance bills paid from escrow accounts.
+    columns:
+      - name: disbursement_id
+        data_tests: [unique, not_null]
+      - name: escrow_account_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('escrow_accounts')
+                field: escrow_account_id
+      - name: amount
+        data_tests: [positive]
+      - name: disbursement_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [property_tax, homeowners_insurance, flood_insurance, mortgage_insurance]

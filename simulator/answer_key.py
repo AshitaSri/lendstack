@@ -85,6 +85,7 @@ def silver_scores(pg: psycopg.Connection, cur) -> list[Score]:
             query_keys(cur, "select external_ref from silver.payments where arrived_late"),
         ),
         *processor_scores(pg, cur),
+        *borrower_scores(pg, cur),
     ]
 
 
@@ -109,6 +110,31 @@ def processor_scores(pg: psycopg.Connection, cur) -> list[Score]:
             answer_key(pg, "file_blank_method", loaded_days),
             query_keys(
                 cur, "select external_ref from silver.processor_payments where method_missing"
+            ),
+        ),
+    ]
+
+
+def borrower_scores(pg: psycopg.Connection, cur) -> list[Score]:
+    return [
+        score(
+            "borrowers: missing emails flagged",
+            answer_key(pg, "missing_email"),
+            query_keys(cur, "select borrower_id from silver.borrowers where email_missing"),
+        ),
+        score(
+            "borrowers: missing phones flagged",
+            answer_key(pg, "missing_phone"),
+            query_keys(cur, "select borrower_id from silver.borrowers where phone_missing"),
+        ),
+        # A move shows up as a second address hash for the same borrower.
+        score(
+            "borrowers: address changes detected",
+            answer_key(pg, "address_change"),
+            query_keys(
+                cur,
+                "select borrower_id from silver.borrower_versions"
+                " group by borrower_id having count(distinct address_hash) > 1",
             ),
         ),
     ]

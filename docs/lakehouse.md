@@ -173,6 +173,53 @@ table `bronze.payments`, as is (duplicates included), plus two bookkeeping colum
   twice adds 0 rows. Every load creates a new snapshot (32 loads → 34 snapshots), which the
   clean-up job expires (below).
 
+## Silver: clean tables, built by dbt on Trino (`dbt/models/silver/`)
+
+Each silver table is one SQL `SELECT` in `dbt/models/silver/`. `make dbt-build` has Trino
+create the Iceberg tables and runs the tests; `make silver-score` grades the cleaning against the
+simulator's answer key (caught / missed / false alarms). Engine choice: ADR 0008.
+
+| Silver table | What silver does |
+|---|---|
+| `payments` | one row per processor reference (`external_ref`), first copy kept; late arrivals flagged |
+| `processor_payments` | the processor's text → our types (`01/05/2026` → date, `"$1,896.20"` → 1896.20, `ACH` → `ach`); one row per transaction; blank method → null + flag |
+| `borrower_versions` | every captured version of every borrower, **personal data protected** (below) |
+| `borrowers`, `loans`, `escrow_accounts` | the latest version of each record (bronze keeps one row per change) |
+| `loan_products`, `escrow_disbursements` | typed copies |
+
+**Personal data:** silver never holds raw personal data.
+
+| Data | Treatment |
+|---|---|
+| SSN, email, phone | **keyed hash** (HMAC-SHA256 with `PII_HASH_KEY` from `.env`), after normalising (digits only, lower case) |
+| Street address | keyed hash of the full address (a move = a new hash) |
+| Names | dropped |
+| Birth date | year only |
+| ZIP code | first 3 digits |
+
+Why *keyed*: there are only about a billion possible SSNs, so a plain SHA-256 can be reversed by
+hashing all of them. Without the key, that's impossible. Two dbt tests fail the build if a raw
+personal-data column appears in silver, or if a hashed column holds anything but a hash.
+(Locally the key also appears in dbt's compiled SQL under `dbt/target/`, which is git-ignored, and
+in Trino's query history; a production setup would keep the key inside the engine.)
+
+**Scores** (90 days, against the answer key):
+
+| Check | Expected | Caught | Missed | False alarms |
+|---|---|---|---|---|
+| duplicate payments removed | 22 | 22 | 0 | 0 |
+| real payments lost | 0 | – | 0 | 0 |
+| late-arriving payments flagged | 142 | 142 | 0 | 0 |
+| processor: repeated lines removed | 59 | 59 | 0 | 0 |
+| processor: transactions lost | 0 | – | 0 | 0 |
+| processor: blank methods flagged | 44 | 44 | 0 | 0 |
+| borrowers: missing emails flagged | 8 | 8 | 0 | 0 |
+| borrowers: missing phones flagged | 5 | 5 | 0 | 0 |
+| borrowers: address changes detected | 47 people (48 moves) | 47 | 0 | 0 |
+
+Only problems from files that were loaded are expected: the 14 broken processor files were
+quarantined, so their 6 repeated lines and 4 blank methods never reached bronze.
+
 ## Clean-up: old versions and unused files (`ingestion/lakehouse_cleanup.py`)
 
 Iceberg never edits or deletes a file. A load writes new Parquet files and a new version; a
