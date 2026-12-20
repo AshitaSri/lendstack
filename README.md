@@ -143,6 +143,7 @@ the decision, the alternatives, and what it costs us.
 | [0006](docs/adr/0006-retention-per-layer.md) | Retention per layer: landing kept, bronze keeps 7 days of versions |
 | [0007](docs/adr/0007-own-loaders-instead-of-airbyte.md) | Hand-written loaders instead of Airbyte (build vs buy) |
 | [0008](docs/adr/0008-dbt-on-trino-for-silver-and-gold.md) | dbt on Trino builds silver and gold (not polars, not Spark) |
+| [0009](docs/adr/0009-loansynth-training-data-and-sdv.md) | loansynth trains on a separate, larger simulation; SDV in an optional dependency group |
 
 The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
 How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).

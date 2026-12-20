@@ -10,6 +10,7 @@ make sim-init            # load the starting loan book (1,000 existing loans)
 make sim-run days=30     # simulate the next 30 business days (with deliberate mess)
 make sim-run days=30 clean=1   # ...without the mess
 make sim-reset           # wipe everything and load the starting book again
+make training-data loans=10000 days=120   # a separate, bigger database for loansynth (ADR 0009)
 ```
 
 ## Repeatable randomness

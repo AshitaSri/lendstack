@@ -264,3 +264,26 @@ def test_a_loan_120_days_behind_is_charged_off(bank):
     ).fetchone()
     assert (status, closed, rows_today) == ("charged_off", START, 0)
     assert summary.charge_offs == 1
+
+
+def test_postgres_only_never_touches_mongo_or_files(monkeypatch):
+    """The training database run (make training-data) must not mix files/events into main data."""
+    import contextlib
+
+    import simulator.business_day as bd
+
+    def no_mongo(**_):
+        raise AssertionError("MongoDB must not be contacted with --postgres-only")
+
+    calls = {}
+
+    def fake_run_days(conn, n_days, seed, messy, processor_dir, mongo_db):
+        calls.update(n_days=n_days, processor_dir=processor_dir, mongo_db=mongo_db)
+        return []
+
+    monkeypatch.setattr(bd, "connect_mongo", no_mongo)
+    monkeypatch.setattr(bd, "connect", lambda **_: contextlib.nullcontext())
+    monkeypatch.setattr(bd, "run_days", fake_run_days)
+
+    assert bd.main(["--days", "3", "--clean", "--postgres-only"]) == 0
+    assert calls == {"n_days": 3, "processor_dir": None, "mongo_db": None}

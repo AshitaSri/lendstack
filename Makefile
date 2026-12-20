@@ -101,6 +101,22 @@ sim-reset: db-migrate ## DANGER: delete all simulated data and files, then load 
 sim-run: db-migrate ## Simulate business days (needs postgres + mongo; e.g. days=30, clean=1)
 	uv run $(ENV_FILE) python -m simulator.business_day --days $(or $(days),1) $(if $(clean),--clean,)
 
+TRAINING_DB := lendstack_training
+
+training-data: env ## Bigger, separate simulation to train loansynth on (e.g. loans=10000 days=120); main database untouched
+	@docker compose exec -T postgres psql -U lendstack -d lendstack -tAc \
+		"select 1 from pg_database where datname = '$(TRAINING_DB)'" | grep -q 1 \
+		|| docker compose exec -T postgres createdb -U lendstack $(TRAINING_DB)
+	POSTGRES_DB=$(TRAINING_DB) uv run $(ENV_FILE) python -m simulator.migrate
+	POSTGRES_DB=$(TRAINING_DB) uv run $(ENV_FILE) python -m simulator.loan_book --reset --loans $(or $(loans),10000)
+	POSTGRES_DB=$(TRAINING_DB) uv run $(ENV_FILE) python -m simulator.business_day \
+		--days $(or $(days),120) --clean --postgres-only
+
+# ---------- Privacy layer ----------
+
+loansynth-baseline: env ## loansynth step 1: fake loans (Gaussian copula) + fidelity and rule report (needs postgres + training-data)
+	uv run --group privacy $(ENV_FILE) python -m privacy.loansynth.baseline
+
 # ---------- Ingestion ----------
 
 ingest-fred: env ## Download FRED interest rates into the landing zone (needs rustfs + FRED_API_KEY)

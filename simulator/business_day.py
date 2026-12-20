@@ -522,29 +522,39 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--days", type=int, default=1, help="how many business days to run")
     parser.add_argument("--seed", type=int, default=settings.SEED)
     parser.add_argument("--clean", action="store_true", help="no deliberate mess")
+    parser.add_argument(
+        "--postgres-only",
+        action="store_true",
+        help="write only Postgres: no processor CSV files, no MongoDB events"
+        " (used for the separate training database)",
+    )
     args = parser.parse_args(argv)
 
-    try:
-        mongo = connect_mongo(serverSelectionTimeoutMS=3000)
-        mongo.admin.command("ping")
-    except PyMongoError as exc:
-        raise SystemExit(
-            f"MongoDB is not reachable ({exc.__class__.__name__}).\n"
-            'Start it first:  make up s="postgres mongo"'
-        ) from exc
+    mongo = None
+    if not args.postgres_only:
+        try:
+            mongo = connect_mongo(serverSelectionTimeoutMS=3000)
+            mongo.admin.command("ping")
+        except PyMongoError as exc:
+            raise SystemExit(
+                f"MongoDB is not reachable ({exc.__class__.__name__}).\n"
+                'Start it first:  make up s="postgres mongo"'
+            ) from exc
 
     print(f"{'day':<12}" + "".join(f"{title:>9}" for title, _ in COLUMNS))
-    with connect(autocommit=True) as conn, mongo:
+    with connect(autocommit=True) as conn:
         days = run_days(
             conn,
             args.days,
             args.seed,
             messy=not args.clean,
-            processor_dir=settings.PROCESSOR_DIR,
-            mongo_db=mongo[DB_NAME],
+            processor_dir=None if args.postgres_only else settings.PROCESSOR_DIR,
+            mongo_db=None if mongo is None else mongo[DB_NAME],
         )
         for s in days:
             print(f"{s.day!s:<12}" + "".join(f"{getattr(s, field):>9}" for _, field in COLUMNS))
+    if mongo is not None:
+        mongo.close()
     return 0
 
 

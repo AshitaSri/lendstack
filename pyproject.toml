@@ -53,3 +53,9 @@ dev = [
     "pyyaml>=6.0.4",
     "ruff>=0.17.6",
 ]
+# The privacy layer (loansynth). SDV brings PyTorch (~1 GB), so it is NOT installed by default:
+# the Airflow image and CI stay small. `make loansynth-*` targets use `uv run --group privacy`.
+# SDV is Business Source License 1.1: free for development and research (ADR 0009).
+privacy = [
+    "sdv>=2.2.0",
+]
