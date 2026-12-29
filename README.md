@@ -119,7 +119,14 @@ Each phase adds its numbers here. Numbers are measured, not estimated.
 | Source systems vs lakehouse | 10 checks exact: payments **$22,845,775.14** and loan balances **$290,218,926.14** to the cent |
 | Incremental fact table | re-run touches 4,103 of 108,612 rows; result identical |
 
-<!-- Phase 3+: results tables go here (streaming, privacy scores, eval tables, ...) -->
+### Privacy layer (in progress)
+
+| | Result |
+|---|---|
+| **loansynth**: fake loans (TVAE + 12 business rules) | fidelity **89.1 %** (real-vs-real ceiling 97.1 %), **0** impossible rows (100 % before the rules), **0** copies of real rows, no memorising signal. [Details](docs/loansynth.md) |
+| **veil**: personal-data detection, patterns + checksums | **684 / 684** structured IDs found (SSN, card, routing, account, phone, email, loan number), **0** false alarms on 300 generated documents; names not yet. [Details](docs/veil.md) |
+
+<!-- Next: results tables for veil end to end, code-not-data mode, AI layer -->
 
 ## 4. Demo
 

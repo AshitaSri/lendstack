@@ -126,6 +126,9 @@ loansynth-rules: ## loansynth step 3: retrain with the 12 business rules, count 
 loansynth-privacy: ## loansynth step 4: exact copies + distance-to-closest-record check on the rule-enforced tables
 	uv run --group privacy python -m privacy.loansynth.privacy_check
 
+veil-eval: ## veil: score personal-data detection on the 300-document labelled test set
+	uv run python -m privacy.veil.evaluate
+
 # ---------- Ingestion ----------
 
 ingest-fred: env ## Download FRED interest rates into the landing zone (needs rustfs + FRED_API_KEY)
