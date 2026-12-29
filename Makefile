@@ -120,6 +120,12 @@ loansynth-baseline: env ## loansynth step 1: fake loans (Gaussian copula) + fide
 loansynth-compare: ## loansynth step 2: Gaussian copula vs CTGAN vs TVAE (CPU, ~4 min; e.g. epochs=50)
 	uv run --group privacy python -m privacy.loansynth.compare $(if $(epochs),--epochs $(epochs),)
 
+loansynth-rules: ## loansynth step 3: retrain with the 12 business rules, count what each layer fixes (~4 min)
+	uv run --group privacy python -m privacy.loansynth.enforce $(if $(epochs),--epochs $(epochs),)
+
+loansynth-privacy: ## loansynth step 4: exact copies + distance-to-closest-record check on the rule-enforced tables
+	uv run --group privacy python -m privacy.loansynth.privacy_check
+
 # ---------- Ingestion ----------
 
 ingest-fred: env ## Download FRED interest rates into the landing zone (needs rustfs + FRED_API_KEY)

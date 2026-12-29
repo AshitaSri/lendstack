@@ -116,8 +116,82 @@ Fixed seeds: running a generator twice gives the same scores.
   patterns better, but a hard limit has to be stated explicitly (step 3).
 - **All three fit the laptop:** under 0.5 GB of memory and under 3 minutes each.
 
-## Next steps
+## Step 3: business rules → 0 impossible rows
 
-1. **Business rules** as generator constraints, plus the post-check above → 0 violations.
-2. **Usefulness:** train a late-payment model on fake rows, test it on real rows (TSTR).
-3. **Privacy attacks:** membership inference, singling out, linkability.
+```bash
+make loansynth-rules              # retrain all three with the rules, CPU, ~15 minutes (CTGAN is slowest)
+```
+
+**12 rules**, each true for all 10,632 real loans (found by profiling the real data first):
+the 7 database CHECK constraints, plus *each product has exactly one term*, *payment = the
+standard loan formula to the cent*, *rates come in 1/8 % steps*, *active loans owe something*,
+and *no missing values*. Before step 3, **100 % of fake rows broke at least one rule** (the
+payment never matched the formula).
+
+Three layers, each catching what the previous one can't:
+
+| Layer | How | Fixes |
+|---|---|---|
+| 1. Constraints in the model | SDV `FixedCombinations(product, term)` and `Inequality(balance ≤ principal)`: the model learns the gap "principal − balance", which can't go negative | product/term pairs, balance above the loan amount |
+| 2. Compute, don't generate | the payment is dropped from training and recalculated by formula; rates rounded to the 1/8 % step; paid-off → balance 0 | payment, rate step, paid-off balance |
+| 3. Reject and resample | drop any row still breaking a rule, sample replacements | the rest (active loans with balance 0) |
+
+| Rule (rows breaking it, TVAE) | No rules | + layer 1 | + layer 2 | + layer 3 |
+|---|---|---|---|---|
+| balance cannot exceed principal | 2,684 | 0 | 0 | 0 |
+| term matches the product | 169 | 0 | 0 | 0 |
+| payment matches the loan formula | 8,506 | n/a | 0 | 0 |
+| rate is in 1/8 % steps | 8,437 | 8,441 | 0 | 0 |
+| paid-off loans owe nothing | 498 | 770 | 0 | 0 |
+| active loans owe something | 51 | 123 | 123 | **0** (272 rows rejected) |
+
+| Generator | Bad rows: before → after | Rows rejected | Fidelity: before → after | Ever 30+ days late (real 3.40 %) |
+|---|---|---|---|---|
+| Gaussian copula | 8,506 → **0** | 6 | 83.1 % → 81.9 % | 3.56 % |
+| CTGAN | 8,506 → **0** | 496 | 85.8 % → 79.5 % | 1.59 % |
+| **TVAE** | 8,506 → **0** | 272 | 90.4 % → **89.1 %** | **2.96 %** |
+
+- Rules cost TVAE only 1.3 fidelity points, and its late-payment share moved much closer to
+  the real one (6.51 % → 2.96 %). CTGAN lost the most (−6.3 points).
+- Rejection is the safety net, not the plan: it replaced 3 % of TVAE's rows.
+
+## Step 4: privacy check (lean): copies and near-copies
+
+```bash
+make loansynth-privacy
+```
+
+For every fake row, the distance to the most similar real row (numbers scaled 0–1, a different
+category = 1). Two checks:
+
+1. **Exact copies** of training rows: must be 0.
+2. **Closer to training or held-back rows?** Compare each fake row's nearest training row with
+   its nearest held-back row (equal-size samples). The generator never saw the held-back rows,
+   so without memorising, ~50 % of fake rows land closer to the training side.
+
+| Generator (rule-enforced tables) | Exact copies | Closer to training | Median distance to nearest training row | Result |
+|---|---|---|---|---|
+| Gaussian copula | 0 | 50.4 % | 0.299 | PASS |
+| CTGAN | 0 | 50.8 % | 0.280 | PASS |
+| **TVAE** | 0 | 50.6 % | 0.157 | PASS |
+| *Real held-back rows* | | | *0.134* | |
+
+- TVAE's rows are the most realistic (median distance closest to real unseen rows) without
+  sitting closer to the training rows than to unseen ones.
+- Before the rules, TVAE scored 55.6 % "closer to training" (a mild memorising signal); after
+  retraining with rules it is 50.6 %. The likely reason is that the payment column is now
+  computed instead of learned, but this was not isolated.
+- **This is a sanity check, not a privacy proof.** Distance-based checks can pass while targeted
+  attacks still succeed. Stronger tests (membership inference, Anonymeter, differential
+  privacy) are next-level work.
+
+## Chosen generator
+
+**TVAE with the rules**: 89.1 % fidelity, 0 impossible rows, 0 copies, no memorising signal.
+veil's "code, not data" mode uses its rows as the safe sample an AI sees instead of real loans.
+
+## Next level (later)
+
+- Utility test: a late-payment model trained on fake rows, tested on real rows (TSTR)
+- Membership-inference attack, Anonymeter; differential privacy (MST/AIM)
+- Multi-table (borrower → loan → payments) and payment histories over time
