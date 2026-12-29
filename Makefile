@@ -117,6 +117,9 @@ training-data: env ## Bigger, separate simulation to train loansynth on (e.g. lo
 loansynth-baseline: env ## loansynth step 1: fake loans (Gaussian copula) + fidelity and rule report (needs postgres + training-data)
 	uv run --group privacy $(ENV_FILE) python -m privacy.loansynth.baseline
 
+loansynth-compare: ## loansynth step 2: Gaussian copula vs CTGAN vs TVAE (CPU, ~4 min; e.g. epochs=50)
+	uv run --group privacy python -m privacy.loansynth.compare $(if $(epochs),--epochs $(epochs),)
+
 # ---------- Ingestion ----------
 
 ingest-fred: env ## Download FRED interest rates into the landing zone (needs rustfs + FRED_API_KEY)

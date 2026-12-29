@@ -73,10 +73,51 @@ Same input, same fake rows: two runs produce byte-identical files.
 Below the 85 % target on purpose: this is the baseline the next generators and the rule
 constraints must beat.
 
+## Step 2: neural-network generators (CTGAN, TVAE)
+
+```bash
+make loansynth-compare            # all three generators, CPU, ~4 minutes
+```
+
+| Generator | How it learns |
+|---|---|
+| Gaussian copula | Statistics: each column's distribution + linear correlations (step 1) |
+| **CTGAN** | A GAN: one network generates rows, a second network (the critic) tries to tell them from real rows; both improve until the critic can't |
+| **TVAE** | A variational autoencoder: a network compresses each row to a few numbers and learns to rebuild it; new rows are rebuilt from random numbers |
+
+Same 8,506 training rows, same scoring, 300 training passes (epochs), each generator in its own
+fresh process so its memory is measured alone. CPU only: PyTorch's Mac GPU backend needs a
+newer macOS than this laptop runs.
+
+### Results
+
+| Generator | Overall fidelity | Column shapes | Column-pair trends | Rule-breaking rows | Ever 30+ days late | Training time | Peak memory |
+|---|---|---|---|---|---|---|---|
+| Gaussian copula | 83.1 % | **94.5 %** | 71.8 % | 3,458 | **3.44 %** | **1 s** | 374 MB |
+| CTGAN | 85.8 % | 91.0 % | 80.7 % | 3,608 | 14.64 % | 176 s | 484 MB |
+| **TVAE** | **90.4 %** | 91.8 % | **89.0 %** | **3,182** | 6.51 % | 45 s | 437 MB |
+| *Real held-back rows (ceiling)* | *97.1 %* | *98.1 %* | *96.1 %* | *0* | *3.40 %* | | |
+
+Fixed seeds: running a generator twice gives the same scores.
+
+### What the numbers say
+
+- **TVAE is the best overall (90.4 %), above the 85 % target**, and it fixes most of what the
+  copula got wrong: column-pair trends rise from 71.8 % to 89.0 %. It learns combinations such
+  as "mortgage → 360 months, large amount, low rate" that a straight-line correlation can't
+  express.
+- **The overall score hides the rare column that matters most.** Only 3.40 % of real loans were
+  ever 30+ days late. CTGAN produces 14.64 % (4× too many) and TVAE 6.51 % (2×), while the
+  "worse" copula gets 3.44 %. A late-payment model trained on CTGAN's rows would learn the
+  wrong base rate. This is why usefulness gets its own test (step 4) instead of trusting one
+  fidelity number.
+- **No generator learns the business rules.** All three produce about 3,200–3,600 rows where the
+  balance exceeds the loan amount or a paid-off loan still owes money. Better networks learn
+  patterns better, but a hard limit has to be stated explicitly (step 3).
+- **All three fit the laptop:** under 0.5 GB of memory and under 3 minutes each.
+
 ## Next steps
 
-1. **Better generators:** CTGAN and TVAE (neural networks) vs this baseline: quality, training
-   time, memory.
-2. **Business rules** as generator constraints, plus the post-check above → 0 violations.
-3. **Usefulness:** train on fake, test on real (TSTR).
-4. **Privacy attacks:** membership inference, singling out, linkability.
+1. **Business rules** as generator constraints, plus the post-check above → 0 violations.
+2. **Usefulness:** train a late-payment model on fake rows, test it on real rows (TSTR).
+3. **Privacy attacks:** membership inference, singling out, linkability.
