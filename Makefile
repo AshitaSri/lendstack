@@ -129,6 +129,9 @@ loansynth-privacy: ## loansynth step 4: exact copies + distance-to-closest-recor
 veil-eval: ## veil: score personal-data detection on the 300-document test set (names=0: patterns only)
 	$(if $(filter 0,$(names)),uv run python -m privacy.veil.evaluate,uv run --group privacy python -m privacy.veil.evaluate --with-names)
 
+veil-api: ## veil gateway API on http://localhost:8090/docs (Claude if ANTHROPIC_API_KEY is set, else a local stand-in)
+	uv run --group privacy $(ENV_FILE) uvicorn privacy.veil.api:app --host 127.0.0.1 --port 8090
+
 # ---------- Ingestion ----------
 
 ingest-fred: env ## Download FRED interest rates into the landing zone (needs rustfs + FRED_API_KEY)

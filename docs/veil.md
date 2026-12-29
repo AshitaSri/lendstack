@@ -113,3 +113,44 @@ to the user: Refund approved for Lance Hoffman, card 4379 4026 5423 5111.
 | **Leak rate** (planted values still in the text sent to the LLM) | 25.7 % (all names) | **0.31 %** (3 names) |
 | Round trip (mask → unmask gives the original text exactly) | | **300 / 300** |
 | Time to mask one document | | **3.4 ms** (target < 150 ms) |
+
+## Steps 8-9 (lean): the gateway, with an audit log
+
+`privacy/veil/gateway.py` + `privacy/veil/api.py`: applications send text to veil instead of
+straight to an LLM.
+
+```
+app ──► POST /v1/veil/chat ──► 1. mask ──► 2. final scan ──► 3. LLM ──► 4. restore ──► app
+                                               │ anything left?            (only if the caller
+                                               └─► BLOCK, nothing sent      may see real values)
+                               every call ──► 5. audit line: counts, decision, prompt hash
+```
+
+```bash
+make veil-api        # http://localhost:8090/docs
+```
+
+- **Final outgoing scan:** before sending, the masked text is checked again: any detected
+  entity, or any real value the conversation already knows (case-insensitive), blocks the call.
+  This is defence in depth for when detection misses a value it found earlier in the
+  conversation.
+- **Restore only for allowed callers:** `may_see_real_values` defaults to `false`, so a caller
+  gets placeholders unless it is explicitly trusted.
+- **Audit log** (`data/veil/audit.jsonl`): time, hashed conversation ID, LLM, decision and
+  reason, entity counts, SHA-256 of the masked prompt, latency. Never the text, never a real
+  value, never a placeholder mapping (a test checks this).
+- **LLM:** the Claude API (`claude-opus-5-5`, server-side refusal fallbacks enabled) when
+  `ANTHROPIC_API_KEY` is set in `.env`; otherwise a deterministic local stand-in, so the whole
+  flow runs offline and in CI.
+
+Example (local stand-in):
+
+```
+caller sends : Complaint from Lance Hoffman (SSN 123-45-6789): card 4111 1111 1111 1111 ...
+LLM receives : Complaint from [PERSON_1] (SSN [SSN_1]): card [CREDIT_CARD_1] ...
+not allowed  : Summary: Complaint from [PERSON_1] (SSN [SSN_1]) ...
+allowed      : Summary: Complaint from Lance Hoffman (SSN 123-45-6789) ...
+audit line   : {"decision": "sent", "entities": {"PERSON": 1, "SSN": 1, ...}, "masked_prompt_sha256": "b3c5...", ...}
+```
+
+Latency: ~5–9 ms per call after the name model has loaded (first call ~3.5 s).
