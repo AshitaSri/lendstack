@@ -14,8 +14,10 @@ Entities:
                   digits right after "phone" / "call" / "tel"
   EMAIL           name@domain.tld
   LOAN_NUMBER     the lender's own loan IDs: LN-00001234
+  ADDRESS         US street addresses: house number + street name + a USPS street suffix
+                  (Publication 28), optional Apt/Suite: "17066 Heather Grove Apt. 915"
 
-Names and addresses need language understanding, not patterns: a later step adds them.
+Names need language understanding, not patterns: names.py adds them.
 """
 
 import re
@@ -72,6 +74,30 @@ PHONE = re.compile(
 )
 EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")
 LOAN_NUMBER = re.compile(r"\bLN-\d{8}\b")
+
+# USPS Publication 28, Appendix C1 street suffixes (full words) + the most common abbreviations.
+STREET_SUFFIXES = """
+Alley Avenue Ave Bend Blvd Boulevard Branch Bridge Brook Brooks Burg Burgs Bypass Camp Canyon
+Cape Causeway Center Centers Cir Circle Circles Cliff Cliffs Club Common Corner Corners Course
+Court Courts Cove Coves Creek Crescent Crest Crossing Crossroad Ct Curve Dale Dam Divide Dr
+Drive Drives Estate Estates Expressway Extension Extensions Fall Falls Ferry Field Fields Flat
+Flats Ford Fords Forest Forge Forges Fork Forks Fort Freeway Garden Gardens Gateway Glen Glens
+Green Greens Grove Groves Harbor Harbors Haven Heights Highway Hill Hills Hollow Hwy Inlet
+Island Islands Isle Junction Junctions Key Keys Knoll Knolls Lake Lakes Land Landing Lane Light
+Lights Ln Loaf Lock Locks Lodge Loop Mall Manor Manors Meadow Meadows Mews Mill Mills Mission
+Motorway Mount Mountain Mountains Neck Orchard Oval Overpass Park Parks Parkway Parkways Pass
+Passage Path Pike Pine Pines Pkwy Pl Place Plain Plains Plaza Point Points Port Ports Prairie
+Radial Ramp Ranch Rapid Rapids Rd Rest Ridge Ridges River Road Roads Route Row Rue Run Shoal
+Shoals Shore Shores Skyway Spring Springs Spur Spurs Sq Square Squares St Station Stravenue
+Stream Street Streets Summit Ter Terrace Throughway Trace Track Trafficway Trail Trl Tunnel
+Turnpike Underpass Union Unions Valley Valleys Via Viaduct View Views Village Villages Ville
+Vista Walk Walks Wall Way Ways Well Wells
+""".split()  # noqa: SIM905 (a word list reads better as text)
+ADDRESS = re.compile(
+    r"\b\d{1,6}\s+(?:[A-Z][a-z]+\s+){1,3}"  # house number + 1-3 capitalised street-name words
+    rf"(?:{'|'.join(STREET_SUFFIXES)})\b\.?"  # USPS suffix
+    r"(?:\s+(?:Apt\.?|Suite|Unit|#)\s*\w+)?"  # optional unit
+)
 
 
 def _right_before(words: str) -> re.Pattern:
@@ -144,6 +170,7 @@ DETECTORS = [
     _simple("PHONE", PHONE),
     _plain_phones,
     _simple("LOAN_NUMBER", LOAN_NUMBER),
+    _simple("ADDRESS", ADDRESS),
     _bank_accounts,
 ]
 

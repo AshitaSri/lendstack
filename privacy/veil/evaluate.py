@@ -7,7 +7,8 @@ A find counts as correct when it has the same type and overlaps the planted span
 
 Targets (PRIVACY_PLAN quality bar): recall >= 99 % on structured IDs, >= 95 % on names.
 
-Run: make veil-eval
+Run: make veil-eval            (patterns + checksums + Presidio names)
+     make veil-eval names=0    (patterns only: no extra libraries)
 """
 
 from collections import Counter
@@ -88,9 +89,21 @@ def report(scores: dict[str, TypeScore], n_docs: int) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--with-names",
+        action="store_true",
+        help="add Presidio + spaCy for names (needs the privacy dependency group)",
+    )
+    args = parser.parse_args(argv)
+    detector = detect
+    if args.with_names:
+        from privacy.veil.names import detect_all as detector
     docs = generate()
-    print(report(score(docs), len(docs)))
+    print(report(score(docs, detector), len(docs)))
     return 0
 
 

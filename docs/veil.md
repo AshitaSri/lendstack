@@ -4,7 +4,7 @@ veil sits between an application and an LLM. Two modes:
 
 | Mode | What reaches the LLM | Status |
 |---|---|---|
-| **Text** (letters, complaints, call notes, questions) | the text with personal data replaced by placeholders (`PERSON_1`, `SSN_1`); real values are put back into the answer for authorised callers | detection built |
+| **Text** (letters, complaints, call notes, questions) | the text with personal data replaced by placeholders (`PERSON_1`, `SSN_1`); real values are put back into the answer for authorised callers | detection, masking and restoring built |
 | **Code, not data** (questions about the database) | table schemas and safe synthetic sample rows from [loansynth](loansynth.md); the LLM writes SQL, the SQL runs inside on real data, only aggregates come back (small groups hidden) | planned |
 
 All values in this repo are synthetic.
@@ -61,5 +61,55 @@ What the first run caught:
 **Caveat:** the fixes were tuned on this same test set, so 100 % is optimistic. A test set
 with phrasing written independently of the detector is next-level work.
 
-**Names and addresses: 0 %.** Patterns can't tell "Bill Hope" is a person; that needs a
-language model (next step: Presidio + spaCy).
+**Names: 0 %** with patterns: they can't tell "Bill Hope" is a person (step 3).
+
+Street addresses were added as a pattern: house number + capitalised street name + a USPS
+Publication 28 street suffix (Grove, Trace, Parkway, St, Ave...) + optional Apt/Suite.
+
+## Step 3: names with Presidio + spaCy
+
+`privacy/veil/names.py`: Presidio (Microsoft's open-source PII toolkit) on a spaCy language
+model tags names from sentence context. Pattern finds keep priority; the language model fills
+the gaps.
+
+| Model | Names found | Wrong name finds | Speed |
+|---|---|---|---|
+| spaCy small (12 MB) | 91.9 % (226 / 246) | 17 | 3.3 ms / doc |
+| **spaCy large (400 MB)** | **98.8 % (243 / 246)** | 8 → **0** | 3.6 ms / doc |
+
+- The large model is worth its size: +6.9 points of name recall at the same speed.
+- All 8 wrong finds of the large model were pieces of street addresses ("Davis Terrace Apt");
+  once the address pattern claims those spans first, they disappear.
+- The 3 misses are first names used alone ("Chelsea") or names that are also words
+  ("Autumn Key").
+
+```bash
+make veil-eval            # patterns + checksums + names (privacy dependency group)
+make veil-eval names=0    # patterns only, no extra libraries
+```
+
+**Full detection on the 300 documents:** 684 / 684 structured IDs, 27 / 27 addresses,
+243 / 246 names, **0 false alarms**.
+
+## Steps 5-6: placeholders and putting values back
+
+`privacy/veil/mask.py`:
+
+```
+original : I am Lance Hoffman and loan LN-12575563 was charged twice on my card 4379 4026 ...
+to the LLM: I am [PERSON_1] and loan [LOAN_NUMBER_1] was charged twice on my card [CREDIT_CARD_1] ...
+LLM answer: Refund approved for person_1, card [CREDIT_CARD_1].
+to the user: Refund approved for Lance Hoffman, card 4379 4026 5423 5111.
+```
+
+- One session per conversation; the same value always gets the same placeholder, even when
+  written differently (`123-45-6789` and `123 45 6789` are both `[SSN_1]`).
+- The mapping stays inside veil; only placeholders reach the LLM.
+- Restoring accepts the LLM's rewrites (`PERSON_1`, `person 1`, `[Person_1]`); unknown
+  placeholders are left untouched.
+
+| Measure (300 documents, 957 planted values) | Patterns only | Patterns + names |
+|---|---|---|
+| **Leak rate** (planted values still in the text sent to the LLM) | 25.7 % (all names) | **0.31 %** (3 names) |
+| Round trip (mask → unmask gives the original text exactly) | | **300 / 300** |
+| Time to mask one document | | **3.4 ms** (target < 150 ms) |

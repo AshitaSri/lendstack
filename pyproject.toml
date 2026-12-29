@@ -19,6 +19,10 @@ dependencies = [
 # so uv only installs its dependencies and does not build/install the project itself.
 package = false
 
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
+en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+
 # ---------- ruff: linter + formatter ----------
 [tool.ruff]
 target-version = "py312"
@@ -57,5 +61,8 @@ dev = [
 # the Airflow image and CI stay small. `make loansynth-*` targets use `uv run --group privacy`.
 # SDV is Business Source License 1.1: free for development and research (ADR 0009).
 privacy = [
+    "en-core-web-lg",
+    "en-core-web-sm",
+    "presidio-analyzer>=2.2.366",
     "sdv>=2.2.0",
 ]

@@ -111,3 +111,19 @@ def test_structured_recall_and_precision_on_the_test_set():
     for etype in STRUCTURED:
         assert scores[etype].recall == 1.0, etype
         assert scores[etype].precision == 1.0, etype
+
+
+@pytest.mark.parametrize(
+    ("text", "address"),
+    [
+        ("moved to 17066 Heather Grove Apt. 915.", "17066 Heather Grove Apt. 915"),
+        ("lives at 12 Main St in town", "12 Main St"),
+        ("office: 500 Elm Boulevard Suite 20", "500 Elm Boulevard Suite 20"),
+    ],
+)
+def test_finds_street_addresses(text, address):
+    assert found(text) == [("ADDRESS", address)]
+
+
+def test_numbers_before_ordinary_words_are_not_addresses():
+    assert found("32 days past due on 3 loans") == []

@@ -124,7 +124,7 @@ Each phase adds its numbers here. Numbers are measured, not estimated.
 | | Result |
 |---|---|
 | **loansynth**: fake loans (TVAE + 12 business rules) | fidelity **89.1 %** (real-vs-real ceiling 97.1 %), **0** impossible rows (100 % before the rules), **0** copies of real rows, no memorising signal. [Details](docs/loansynth.md) |
-| **veil**: personal-data detection, patterns + checksums | **684 / 684** structured IDs found (SSN, card, routing, account, phone, email, loan number), **0** false alarms on 300 generated documents; names not yet. [Details](docs/veil.md) |
+| **veil**: detect + mask personal data before it reaches an LLM | on 300 generated documents: **684 / 684** structured IDs, **243 / 246** names, 0 false alarms; **leak rate 0.31 %**; mask → restore exact for 300 / 300; 3.4 ms per document. [Details](docs/veil.md) |
 
 <!-- Next: results tables for veil end to end, code-not-data mode, AI layer -->
 
