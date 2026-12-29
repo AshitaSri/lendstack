@@ -62,11 +62,13 @@ dev = [
 # SDV is Business Source License 1.1: free for development and research (ADR 0009).
 privacy = [
     "anthropic>=2.25.0",
+    "duckdb>=2.0.1",
     "en-core-web-lg",
     "en-core-web-sm",
     "fastapi>=0.170.3",
     "httpx>=0.29.0",
     "presidio-analyzer>=2.2.366",
     "sdv>=2.2.0",
+    "sqlglot>=30.39.0",
     "uvicorn>=0.58.0",
 ]

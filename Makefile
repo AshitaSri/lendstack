@@ -132,6 +132,12 @@ veil-eval: ## veil: score personal-data detection on the 300-document test set (
 veil-api: ## veil gateway API on http://localhost:8090/docs (Claude if ANTHROPIC_API_KEY is set, else a local stand-in)
 	uv run --group privacy $(ENV_FILE) uvicorn privacy.veil.api:app --host 127.0.0.1 --port 8090
 
+veil-sql-eval: ## veil code-not-data: useful questions exact, leak attempts refused, small groups hidden (offline)
+	uv run --group privacy python -m privacy.veil.sql_eval
+
+veil-ask: ## veil code-not-data: ask a question; Claude writes SQL from schema + fake rows (needs ANTHROPIC_API_KEY; q="...")
+	uv run --group privacy $(ENV_FILE) python -m privacy.veil.code_not_data "$(q)"
+
 # ---------- Ingestion ----------
 
 ingest-fred: env ## Download FRED interest rates into the landing zone (needs rustfs + FRED_API_KEY)

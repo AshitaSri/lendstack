@@ -126,7 +126,9 @@ Each phase adds its numbers here. Numbers are measured, not estimated.
 | **loansynth**: fake loans (TVAE + 12 business rules) | fidelity **89.1 %** (real-vs-real ceiling 97.1 %), **0** impossible rows (100 % before the rules), **0** copies of real rows, no memorising signal. [Details](docs/loansynth.md) |
 | **veil**: detect + mask personal data before it reaches an LLM | on 300 generated documents: **684 / 684** structured IDs, **243 / 246** names, 0 false alarms; **leak rate 0.31 %**; mask → restore exact for 300 / 300; 3.4 ms per document. Gateway API with a final outgoing scan and an audit log that holds no text. [Details](docs/veil.md) |
 
-<!-- Next: results tables for veil end to end, code-not-data mode, AI layer -->
+| **veil "code, not data"**: an AI answers questions about loans without seeing a real row | the AI sees schema + 5 synthetic rows, writes SQL; a guard + locked engine run it on the real 10,632 loans: **8 / 8** useful questions exact, **15 / 15** leak attempts refused, groups under 10 loans hidden (8,428 hidden, smallest returned = 10). [Details](docs/veil.md#step-10-code-not-data-the-ai-answers-questions-without-seeing-a-real-row) |
+
+<!-- Next: Claude end to end on an independent question set, AI layer -->
 
 ## 4. Demo
 

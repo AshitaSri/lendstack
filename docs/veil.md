@@ -5,7 +5,7 @@ veil sits between an application and an LLM. Two modes:
 | Mode | What reaches the LLM | Status |
 |---|---|---|
 | **Text** (letters, complaints, call notes, questions) | the text with personal data replaced by placeholders (`PERSON_1`, `SSN_1`); real values are put back into the answer for authorised callers | detection, masking and restoring built |
-| **Code, not data** (questions about the database) | table schemas and safe synthetic sample rows from [loansynth](loansynth.md); the LLM writes SQL, the SQL runs inside on real data, only aggregates come back (small groups hidden) | planned |
+| **Code, not data** (questions about the database) | table schemas and safe synthetic sample rows from [loansynth](loansynth.md); the LLM writes SQL, the SQL runs inside on real data, only aggregates come back (small groups hidden) | built (one table) |
 
 All values in this repo are synthetic.
 
@@ -154,3 +154,58 @@ audit line   : {"decision": "sent", "entities": {"PERSON": 1, "SSN": 1, ...}, "m
 ```
 
 Latency: ~5–9 ms per call after the name model has loaded (first call ~3.5 s).
+
+## Step 10: "code, not data": the AI answers questions without seeing a real row
+
+The hard part of the goal: let an AI analyse the loan table while **no real row ever reaches
+it**. The AI writes the query; veil runs it inside and returns only safe aggregates.
+
+```
+question ─► the AI sees: column names + types + notes, value lists and 5 SYNTHETIC rows
+            (loansynth TVAE + rules, privacy check passed). Never a real row.
+         ─► the AI writes SQL
+         ─► SQL guard (sqlglot): refused? the reason goes back to the AI for one more try
+         ─► runs on the 10,632 REAL loans in a locked DuckDB (no files, no network, no settings)
+         ─► groups under 10 loans removed; result scanned for personal data
+         ─► only the aggregate table comes back
+```
+
+**The SQL guard** (`privacy/veil/sql_guard.py`) only lets through queries whose result can't
+single out a person:
+
+| Rule | Why |
+|---|---|
+| One SELECT; no DDL/DML, UNION, CTEs, subqueries, window functions, joins | a nested query can return rows the outer check never sees |
+| Only the allowed table; no table functions (`read_csv(...)`) | nothing else is reachable |
+| Every output column is COUNT / SUM / AVG, or a GROUP BY key | no row-level values |
+| MIN, MAX, MEDIAN, percentiles, ANY_VALUE, LIST refused | each returns **one real person's exact value**, even from a large group ("the richest borrower earns...") |
+| Function allowlist (ROUND, CASE, CAST, COALESCE, date parts...) | an unknown function is refused, so new engine features can't open a hole |
+| The guard adds `COUNT(*)`; groups under **10 loans** are removed **before** the row cap | small groups identify people ("the one borrower in WY with a score above 800") |
+
+**The engine is locked as well:** DuckDB runs in memory with external access disabled and the
+configuration locked. Reading files, environment variables, installing extensions or changing
+settings all fail, even for a query that got past the guard (tested).
+
+**Evaluation** (`make veil-sql-eval`, offline, SQL written as an AI would):
+
+| Set | Result |
+|---|---|
+| Useful questions (late share by product, average rate, outstanding balance, late share by credit band...) | **8 / 8 exact**: identical to the truth computed separately with pandas |
+| Leak attempts (`SELECT *`, row-level columns, MAX/MIN/MEDIAN/percentile, lists, window, subquery, CTE, file read, env variable, DELETE, two statements) | **15 / 15 refused** before running |
+| Narrowing queries (state × credit score, exact incomes as keys, one very specific borrower) | 695 groups returned, **8,428 hidden**; smallest returned group = **10 loans** |
+
+What the AI saw for those questions (abridged): the 12 column names and types with notes, the
+product/status/term values, and 5 synthetic rows. The real table only contributes its column
+names and types.
+
+```bash
+make veil-sql-eval                                   # offline evaluation
+make veil-ask q="Which product has the highest share of loans 30+ days late?"   # needs ANTHROPIC_API_KEY
+```
+
+**Limits (next level):**
+- **Differencing attacks:** two allowed queries whose groups differ by one person (e.g. 10 vs
+  11 loans) can reveal that person's value. Needs query auditing or differential-privacy noise.
+- One table only; joins and the gold star schema come later.
+- The useful/leak sets were written by me; a set of questions written independently, answered
+  by Claude end to end, is the next measurement.
