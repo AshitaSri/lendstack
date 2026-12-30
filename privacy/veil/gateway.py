@@ -10,14 +10,14 @@ For every message:
                Never the text itself, never a real value.
 
 LLMs:
-  ClaudeLLM  the Claude API (used when ANTHROPIC_API_KEY or another Anthropic credential is set)
+  ClaudeLLM  the Claude API (LLM_PROVIDER=claude, or ANTHROPIC_API_KEY set)
+  OllamaLLM  a local model through Ollama (providers.py; LLM_PROVIDER=ollama)
   LocalLLM   a deterministic stand-in for tests and offline demos: it answers from the masked
              text with simple rules, so it can only ever "see" placeholders too
 """
 
 import hashlib
 import json
-import os
 import re
 import time
 from collections import Counter
@@ -85,7 +85,9 @@ class ClaudeLLM:
 
 
 def default_llm() -> LLM:
-    return ClaudeLLM() if os.environ.get("ANTHROPIC_API_KEY") else LocalLLM()
+    from privacy.veil.providers import gateway_llm
+
+    return gateway_llm()
 
 
 @dataclass

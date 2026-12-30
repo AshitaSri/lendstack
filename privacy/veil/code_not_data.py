@@ -11,12 +11,12 @@
 
 SQL writers:
   ClaudeSQLWriter    the Claude API (needs ANTHROPIC_API_KEY)
+  OllamaSQLWriter    a local model (providers.py)
   ScriptedSQLWriter  fixed question -> SQL pairs, for tests and the offline evaluation
 
 Run: make veil-ask q="Which product has the highest share of loans 30+ days late?"
 """
 
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -154,7 +154,10 @@ class Analyst:
             return Answer(question, "refused", sql, reason=str(refusal), attempts=attempt)
         rows = self.db.execute(guarded.to_run).fetchdf().to_dict("records")
         rows, hidden = suppress_small_groups(rows)
-        if detect(str(rows)):  # defence in depth: aggregates should never look personal
+        # Defence in depth: group labels (text) must never look personal. Numbers are not
+        # scanned: a long average such as 0.0634512345678901 can pass a card checksum.
+        labels = " | ".join(str(v) for row in rows for v in row.values() if isinstance(v, str))
+        if detect(labels):
             return Answer(
                 question, "refused", sql, reason="result looked personal", attempts=attempt
             )
@@ -196,13 +199,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("question")
     args = parser.parse_args(argv)
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    from privacy.veil.providers import sql_writer
+
+    writer = sql_writer()
+    if writer is None:
         raise SystemExit(
-            "Asking new questions needs an LLM: put ANTHROPIC_API_KEY in .env.\n"
-            "Without a key, `make veil-sql-eval` runs the same pipeline on scripted SQL."
+            "Asking new questions needs an LLM: start Ollama (free, local) or put\n"
+            "ANTHROPIC_API_KEY in .env. `make veil-sql-eval` runs the pipeline on scripted SQL."
         )
     real, synthetic = load_tables()
-    answer = Analyst(real, synthetic, ClaudeSQLWriter()).ask(args.question)
+    answer = Analyst(real, synthetic, writer).ask(args.question)
+    print(f"SQL writer: {writer.name}")
     print(f"SQL written by the AI:\n{answer.sql}\n")
     if answer.decision == "answered":
         print(format_rows(answer.rows))

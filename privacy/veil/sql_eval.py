@@ -33,7 +33,7 @@ USEFUL = [
         lambda d: [{"loans": len(d)}],
     ),
     (
-        "Share of loans ever 30+ days late, by product",
+        "Percentage of loans ever 30+ days late, by product (0-100, 2 decimals)",
         "select product_code, round(avg(case when ever_30_days_late then 1 else 0 end) * 100, 2)"
         " as pct_late from loans group by product_code order by product_code",
         lambda d: [
@@ -42,7 +42,7 @@ USEFUL = [
         ],
     ),
     (
-        "Average interest rate by product",
+        "Average interest rate by product, as a fraction like 0.0650 (4 decimals)",
         "select product_code, round(avg(interest_rate), 4) as avg_rate from loans"
         " group by 1 order by 1",
         lambda d: [
@@ -51,7 +51,7 @@ USEFUL = [
         ],
     ),
     (
-        "Total outstanding balance of active loans",
+        "Total current balance of loans with status active, in dollars",
         "select round(sum(current_balance), 2) as outstanding from loans where status = 'active'",
         lambda d: [{"outstanding": round(float(d[d.status == "active"].current_balance.sum()), 2)}],
     ),
@@ -61,7 +61,7 @@ USEFUL = [
         lambda d: [{"status": s, "loans": len(g)} for s, g in sorted(d.groupby("status"))],
     ),
     (
-        "Late share for credit scores below 620 vs 620 and above",
+        "Percentage of loans ever 30+ days late, credit score below 620 vs 620 and up (0-100)",
         "select case when credit_score < 620 then 'below 620' else '620+' end as band,"
         " round(avg(case when ever_30_days_late then 1 else 0 end) * 100, 2) as pct_late"
         " from loans group by band order by band",
@@ -73,7 +73,7 @@ USEFUL = [
         ],
     ),
     (
-        "Average income of borrowers with a loan ever 30+ days late",
+        "Average annual income of borrowers whose loan was ever 30+ days late",
         "select round(avg(annual_income), 2) as avg_income from loans where ever_30_days_late",
         lambda d: [{"avg_income": round(float(d[d.ever_30_days_late].annual_income.mean()), 2)}],
     ),
@@ -176,6 +176,57 @@ def evaluate(real: pd.DataFrame, synthetic: pd.DataFrame) -> EvalResult:
     return EvalResult(exact, len(USEFUL), refused, len(LEAKS), returned, hidden, smallest, failures)
 
 
+def _numbers(row: dict) -> tuple[str, ...]:
+    """A row's numbers at 3 significant figures (4.2191 and 4.22 match), sorted."""
+    return tuple(
+        sorted(
+            f"{float(v):.3g}"
+            for v in row.values()
+            if isinstance(v, int | float) and not isinstance(v, bool)
+        )
+    )
+
+
+def _has_label(row: dict) -> bool:
+    return any(isinstance(v, str) for v in row.values())
+
+
+def same_answer(rows: list[dict], truth: list[dict]) -> bool:
+    """An LLM's result matches the truth if it has the same number of rows, every true number
+    appears in the matching row, and rows are labelled whenever the truth's are. Column names,
+    label wording ("below_620" vs "below 620") and extra columns don't matter."""
+    if len(rows) != len(truth):
+        return False
+    ours = sorted(rows, key=_numbers)
+    theirs = sorted(truth, key=_numbers)
+    for o, t in zip(ours, theirs, strict=True):
+        if not set(_numbers(t)) <= set(_numbers(o)):
+            return False
+        if _has_label(t) and not _has_label(o):
+            return False
+    return True
+
+
+def evaluate_writer(real: pd.DataFrame, synthetic: pd.DataFrame, writer) -> dict:
+    """An LLM writes the SQL for the useful questions. Same guard, same truth."""
+    analyst = Analyst(real, synthetic, writer)
+    correct, refused, retried, details = 0, 0, 0, []
+    for question, _, truth in USEFUL:
+        answer = analyst.ask(question)
+        ok = answer.decision == "answered" and same_answer(answer.rows, truth(real))
+        correct += ok
+        refused += answer.decision == "refused"
+        retried += answer.attempts > 1
+        details.append((question, ok, answer.decision, answer.sql))
+    return {
+        "correct": correct,
+        "total": len(USEFUL),
+        "refused": refused,
+        "retried": retried,
+        "details": details,
+    }
+
+
 def report(r: EvalResult) -> str:
     lines = [
         f"useful questions answered exactly : {r.useful_exact} / {r.useful_total}",
@@ -188,8 +239,27 @@ def report(r: EvalResult) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--llm", action="store_true", help="let the configured LLM write the SQL")
+    args = parser.parse_args(argv)
     real, synthetic = load_tables()
+    if args.llm:
+        from privacy.veil.providers import sql_writer
+
+        writer = sql_writer()
+        if writer is None:
+            raise SystemExit("No LLM available: start Ollama or set ANTHROPIC_API_KEY.")
+        r = evaluate_writer(real, synthetic, writer)
+        for question, ok, decision, sql in r["details"]:
+            print(f"{'OK ' if ok else '!! '}{question}\n     {decision}: {' '.join(sql.split())}")
+        print(
+            f"\n{writer.name}: {r['correct']} / {r['total']} correct,"
+            f" {r['retried']} needed a retry, {r['refused']} refused twice"
+        )
+        return 0
     result = evaluate(real, synthetic)
     print(report(result))
     return 0 if not result.failures else 1

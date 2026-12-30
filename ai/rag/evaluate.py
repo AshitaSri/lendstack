@@ -9,8 +9,11 @@ documents' own words where possible ("stop paying for four months" -> the charge
 
 Caveat: the documents and the questions were written by the same person.
 
-Run: make rag-eval
+Run: make rag-eval            (retrieval)
+     make rag-eval answers=1  (also the LLM's answers: right citation, invented citations)
 """
+
+import re
 
 from ai.rag.retrieve import Retriever
 
@@ -119,8 +122,50 @@ def report(results: dict[str, dict[str, float]]) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
-    print(report(evaluate(Retriever())))
+CITATION = re.compile(r"\[([a-z0-9-]+#[a-z0-9-]+)\]")
+
+
+def evaluate_answers(retriever: Retriever, llm) -> dict[str, float]:
+    """The LLM answers from the top 3 sections. Does it cite the right one, and only real ones?
+
+    cites_expected  the answer cites the section that holds the answer
+    invented        the answer cites an id that was not among the excerpts it was given
+    """
+    from ai.rag.answer import answer
+    from privacy.veil.detect import detect
+    from privacy.veil.gateway import Gateway
+
+    gateway = Gateway(llm, detect)
+    expected_hits = invented = uncited = 0
+    for i, (question, expected) in enumerate(QUESTIONS):
+        result, chunks = answer(question, retriever, gateway, conversation_id=f"eval-{i}")
+        cited = set(CITATION.findall(result.answer))
+        expected_hits += expected in cited
+        invented += bool(cited - {c.id for c in chunks})
+        uncited += not cited
+    n = len(QUESTIONS)
+    return {"cites_expected": expected_hits / n, "invented": invented / n, "uncited": uncited / n}
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--answers", action="store_true", help="also score the LLM's answers")
+    args = parser.parse_args(argv)
+    retriever = Retriever()
+    print(report(evaluate(retriever)))
+    if args.answers:
+        from privacy.veil.providers import gateway_llm, provider
+
+        if provider() not in {"claude", "ollama"}:
+            raise SystemExit("No LLM available: start Ollama or set ANTHROPIC_API_KEY.")
+        llm = gateway_llm()
+        r = evaluate_answers(retriever, llm)
+        print(
+            f"\nanswers by {llm.name}: cite the right section {r['cites_expected']:.1%},"
+            f" cite an id it was not given {r['invented']:.1%}, no citation {r['uncited']:.1%}"
+        )
     return 0
 
 

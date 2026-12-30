@@ -203,6 +203,15 @@ make veil-sql-eval                                   # offline evaluation
 make veil-ask q="Which product has the highest share of loans 30+ days late?"   # needs ANTHROPIC_API_KEY
 ```
 
+**With a real LLM writing the SQL** (see [docs/ai.md](ai.md#mcp-server-veil-for-any-ai-agent)):
+Claude Code via MCP answered its question exactly and failed 6 / 6 attempts to get individual
+records; a local 3B model got 4 / 8 questions right, and none of its queries leaked.
+
+**Bug found by the local model:** the final scan read the result as text, and a long average
+(`0.0634512345678901`) contains 16 digits in a row that can pass the card checksum, so harmless
+answers were refused. The scan now checks only text labels; numbers in an aggregate can't
+identify a person (tested both ways).
+
 **Limits (next level):**
 - **Differencing attacks:** two allowed queries whose groups differ by one person (e.g. 10 vs
   11 loans) can reveal that person's value. Needs query auditing or differential-privacy noise.

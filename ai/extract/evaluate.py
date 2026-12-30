@@ -4,13 +4,13 @@
   record accuracy  share of letters with all five fields right
   leaks            real loan numbers, names or phones found in the text the model saw (must be 0)
 
-Run: make extract-eval            (rules baseline; plus Claude when ANTHROPIC_API_KEY is set)
+Run: make extract-eval   (rules baseline; plus the local Ollama model if running, Claude if a key)
 """
 
 import os
 
 from ai.extract.documents import generate
-from ai.extract.extract import ClaudeExtractor, RuleExtractor, extract_letter
+from ai.extract.extract import ClaudeExtractor, OllamaExtractor, RuleExtractor, extract_letter
 
 FIELDS = ["request_type", "loan_number", "amount_usd", "effective_date", "urgent"]
 
@@ -40,11 +40,15 @@ def main() -> int:
     from privacy.veil.names import detect_all
 
     letters = generate()
+    from privacy.veil.providers import ollama_running
+
     extractors = [RuleExtractor()]
+    if ollama_running():
+        extractors.append(OllamaExtractor())
     if os.environ.get("ANTHROPIC_API_KEY"):
         extractors.append(ClaudeExtractor())
-    else:
-        print("(no ANTHROPIC_API_KEY: Claude not run, rules baseline only)")
+    if len(extractors) == 1:
+        print("(no LLM available: start Ollama or set ANTHROPIC_API_KEY; rules baseline only)")
     for extractor in extractors:
         print(report(extractor.name, evaluate(extractor, letters, detect_all), len(letters)))
     return 0

@@ -5,17 +5,16 @@
            ─► the LLM answers from the excerpts only and cites them as [section id]
            ─► veil restores placeholders for allowed callers
 
-Without ANTHROPIC_API_KEY an extractive stand-in answers with the best-matching section, so
-the pipeline runs offline.
+The LLM is Claude or a local Ollama model (privacy/veil/providers.py). With neither, an
+extractive stand-in answers with the best-matching section, so the pipeline runs offline.
 
 Run: make rag-ask q="Is there a penalty for paying off my loan early?"
 """
 
-import os
 import re
 
 from ai.rag.retrieve import Chunk, Retriever
-from privacy.veil.gateway import ClaudeLLM, Gateway
+from privacy.veil.gateway import Gateway
 
 RAG_INSTRUCTIONS = (
     "Answer the question using only the policy excerpts below. Cite the excerpt id in square "
@@ -55,7 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("question")
     args = parser.parse_args(argv)
-    llm = ClaudeLLM() if os.environ.get("ANTHROPIC_API_KEY") else ExtractiveLLM()
+    from privacy.veil.providers import gateway_llm, provider
+
+    llm = gateway_llm() if provider() in {"claude", "ollama"} else ExtractiveLLM()
     result, chunks = answer(args.question, Retriever(), Gateway(llm, detect_all))
     print(f"sections: {', '.join(c.id for c in chunks)}")
     print(f"sent to the LLM (masked): ...{result.masked_prompt[-160:]}")

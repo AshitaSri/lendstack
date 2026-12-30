@@ -132,13 +132,14 @@ Each phase adds its numbers here. Numbers are measured, not estimated.
 
 | | Result |
 |---|---|
-| **RAG** over 12 lending policies | embeddings (BGE-small): **97.6 % hit@3**, MRR 0.927 on 42 paraphrased questions; BM25 76.2 %; hybrid 88.1 % (fusion hurt on paraphrases). Questions masked before the LLM |
-| **Extraction**: letters → typed records | rules baseline 36 % full records (dates 58 %); **0 / 50 leaks** of names or loan numbers; Claude scored once a key is set |
-| **MCP server** | agents (Claude Desktop / Code) query loans and search policies through veil; the agent writes the SQL, veil guards it |
+| **RAG** over 12 lending policies | embeddings (BGE-small): **97.6 % hit@3**, MRR 0.927 on 42 paraphrased questions (BM25 76.2 %, hybrid 88.1 %). Local LLM cites the right section **95.2 %**, invents **0 %** |
+| **Extraction**: letters → typed records | local Qwen2.5 3B **52 %** full records vs rules 36 % (dates 90 % vs 58 %); **0 / 50 leaks** |
+| **MCP server**: veil for any agent | Claude Code wrote its own SQL and answered exactly; **6 / 6 attempts to get individual records failed**. Local 3B model: 4 / 8 SQL correct, 0 leaks |
+| **LLMs** | free by default: a local model (Ollama, on the laptop GPU, nothing leaves the machine) and Claude Code via MCP; Claude API optional |
 
 [Details](docs/ai.md)
 
-<!-- Next: Claude scores with an API key, serve (API + UI), cloud -->
+<!-- Next: serve (API + UI), cloud -->
 
 ## 4. Demo
 
@@ -164,6 +165,7 @@ the decision, the alternatives, and what it costs us.
 | [0008](docs/adr/0008-dbt-on-trino-for-silver-and-gold.md) | dbt on Trino builds silver and gold (not polars, not Spark) |
 | [0009](docs/adr/0009-loansynth-training-data-and-sdv.md) | loansynth trains on a separate, larger simulation; SDV in an optional dependency group |
 | [0010](docs/adr/0010-lean-ai-layer.md) | Lean AI layer: in-memory vectors, BGE-small, MCP for agent access, offline stand-ins |
+| [0011](docs/adr/0011-free-llms-ollama-and-claude-code-mcp.md) | Free LLMs: local Ollama model for evaluations, Claude Code via MCP for the agent |
 
 The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
 How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).

@@ -140,3 +140,18 @@ def test_evaluation_on_the_real_loans():
     assert result.useful_exact == result.useful_total
     assert result.leaks_refused == result.leaks_total
     assert result.smallest_returned_group >= 10
+
+
+def test_long_numbers_in_results_are_not_mistaken_for_personal_data(synthetic):
+    # A 16-digit decimal tail that passes the Luhn check must not block an aggregate answer.
+    real = pd.DataFrame([a_valid_loan(interest_rate=0.0634512345678901 + 0 * i) for i in range(12)])
+    writer = ScriptedSQLWriter({"q": "select avg(interest_rate) as r from loans"})
+    answer = Analyst(real, synthetic, writer).ask("q")
+    assert answer.decision == "answered"
+
+
+def test_personal_looking_group_labels_are_still_blocked(synthetic):
+    real = pd.DataFrame([a_valid_loan(state="123-45-6789") for _ in range(12)])
+    writer = ScriptedSQLWriter({"q": "select state, count(*) as n from loans group by state"})
+    answer = Analyst(real, synthetic, writer).ask("q")
+    assert answer.decision == "refused" and answer.reason == "result looked personal"

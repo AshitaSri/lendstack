@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "veil": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--quiet",
+        "--group",
+        "privacy",
+        "--group",
+        "ai",
+        "python",
+        "-m",
+        "ai.mcp_server"
+      ],
+      "env": {}
+    }
+  }
+}

@@ -132,8 +132,8 @@ veil-eval: ## veil: score personal-data detection on the 300-document test set (
 veil-api: ## veil gateway API on http://localhost:8090/docs (Claude if ANTHROPIC_API_KEY is set, else a local stand-in)
 	uv run --group privacy $(ENV_FILE) uvicorn privacy.veil.api:app --host 127.0.0.1 --port 8090
 
-veil-sql-eval: ## veil code-not-data: useful questions exact, leak attempts refused, small groups hidden (offline)
-	uv run --group privacy python -m privacy.veil.sql_eval
+veil-sql-eval: ## veil code-not-data: useful exact, leaks refused, small groups hidden (llm=1: the LLM writes the SQL)
+	uv run --group privacy $(ENV_FILE) python -m privacy.veil.sql_eval $(if $(llm),--llm,)
 
 veil-ask: ## veil code-not-data: ask a question; Claude writes SQL from schema + fake rows (needs ANTHROPIC_API_KEY; q="...")
 	uv run --group privacy $(ENV_FILE) python -m privacy.veil.code_not_data "$(q)"
@@ -141,9 +141,21 @@ veil-ask: ## veil code-not-data: ask a question; Claude writes SQL from schema +
 # ---------- AI layer ----------
 
 AI_GROUPS := --group privacy --group ai
+# Ollama: on PATH, or the GitHub release unpacked in ~/.local/ollama (see docs/ai.md)
+OLLAMA ?= $(shell command -v ollama || echo $(HOME)/.local/ollama/ollama)
+OLLAMA_MODEL ?= qwen2.5:3b
+
+llm-up: ## Start the free local LLM (Ollama, ~2.5 GB RAM: stop Docker first) and download the model once
+	@curl -s 127.0.0.1:11434/api/version >/dev/null || (nohup $(OLLAMA) serve > $(HOME)/.ollama-serve.log 2>&1 &)
+	@for i in 1 2 3 4 5 6 7 8 9 10; do curl -s 127.0.0.1:11434/api/version >/dev/null && break; sleep 1; done
+	$(OLLAMA) pull $(OLLAMA_MODEL)
+
+llm-down: ## Stop the local LLM and free its memory
+	-pkill -f "ollama serve"
+
 
 rag-eval: ## RAG: score BM25 vs embeddings vs hybrid on 42 labelled policy questions
-	uv run $(AI_GROUPS) python -m ai.rag.evaluate
+	uv run $(AI_GROUPS) $(ENV_FILE) python -m ai.rag.evaluate $(if $(answers),--answers,)
 
 rag-ask: ## RAG: answer a policy question through veil (Claude if ANTHROPIC_API_KEY, else extractive; q="...")
 	uv run $(AI_GROUPS) $(ENV_FILE) python -m ai.rag.answer "$(q)"

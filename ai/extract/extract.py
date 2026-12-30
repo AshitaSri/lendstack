@@ -6,6 +6,7 @@
 
 Extractors:
   ClaudeExtractor  Claude with structured output: the reply always validates against the schema
+  OllamaExtractor  a local model, reply shaped by the schema (invalid replies count as wrong)
   RuleExtractor    keywords + regular expressions: the offline baseline an LLM has to beat
 """
 
@@ -59,6 +60,30 @@ class ClaudeExtractor:
         if response.stop_reason == "refusal":
             return None
         return response.parsed_output
+
+
+class OllamaExtractor:
+    """A local model through Ollama, with the reply shaped by the LoanRequest JSON schema."""
+
+    def __init__(self):
+        from privacy.veil.providers import OLLAMA_MODEL
+
+        self.name = f"ollama/{OLLAMA_MODEL}"
+
+    def extract(self, masked_text: str) -> LoanRequest | None:
+        from pydantic import ValidationError
+
+        from privacy.veil.providers import ollama_chat, parse_json
+
+        reply = ollama_chat(
+            [{"role": "user", "content": masked_text}],
+            INSTRUCTIONS + " Write dates as YYYY-MM-DD.",
+            schema=LoanRequest.model_json_schema(),
+        )
+        try:
+            return LoanRequest.model_validate(parse_json(reply) or {})
+        except ValidationError:
+            return None  # counts as wrong on every field
 
 
 class RuleExtractor:
