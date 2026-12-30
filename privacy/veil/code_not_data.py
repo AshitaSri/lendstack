@@ -146,23 +146,30 @@ class Analyst:
         )
         self.db.register(TABLE, real)
 
+    def run(self, sql: str, question: str = "", attempt: int = 1) -> Answer:
+        """Guard -> run on the real data -> suppress small groups -> scan. Any SQL author."""
+        try:
+            guarded = check(sql, {TABLE})
+        except Rejected as refusal:
+            return Answer(question, "refused", sql, reason=str(refusal), attempts=attempt)
+        rows = self.db.execute(guarded.to_run).fetchdf().to_dict("records")
+        rows, hidden = suppress_small_groups(rows)
+        if detect(str(rows)):  # defence in depth: aggregates should never look personal
+            return Answer(
+                question, "refused", sql, reason="result looked personal", attempts=attempt
+            )
+        return Answer(question, "answered", sql, rows, hidden, attempts=attempt)
+
     def ask(self, question: str) -> Answer:
-        feedback, sql = None, ""
+        """The writer writes SQL; a refusal reason goes back to it for one more try."""
+        feedback, answer = None, None
         for attempt in range(1, MAX_ATTEMPTS + 1):
             sql = self.writer.write(question, self.context, feedback)
-            try:
-                guarded = check(sql, {TABLE})
-            except Rejected as refusal:
-                feedback = str(refusal)
-                continue
-            rows = self.db.execute(guarded.to_run).fetchdf().to_dict("records")
-            rows, hidden = suppress_small_groups(rows)
-            if detect(str(rows)):  # defence in depth: aggregates should never look personal
-                return Answer(
-                    question, "refused", sql, reason="result looked personal", attempts=attempt
-                )
-            return Answer(question, "answered", sql, rows, hidden, attempts=attempt)
-        return Answer(question, "refused", sql, reason=feedback or "", attempts=MAX_ATTEMPTS)
+            answer = self.run(sql, question, attempt)
+            if answer.decision == "answered" or answer.reason == "result looked personal":
+                return answer
+            feedback = answer.reason
+        return answer
 
 
 def load_tables(data_dir: Path = DATA_DIR) -> tuple[pd.DataFrame, pd.DataFrame]:

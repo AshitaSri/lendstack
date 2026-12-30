@@ -128,7 +128,17 @@ Each phase adds its numbers here. Numbers are measured, not estimated.
 
 | **veil "code, not data"**: an AI answers questions about loans without seeing a real row | the AI sees schema + 5 synthetic rows, writes SQL; a guard + locked engine run it on the real 10,632 loans: **8 / 8** useful questions exact, **15 / 15** leak attempts refused, groups under 10 loans hidden (8,428 hidden, smallest returned = 10). [Details](docs/veil.md#step-10-code-not-data-the-ai-answers-questions-without-seeing-a-real-row) |
 
-<!-- Next: Claude end to end on an independent question set, AI layer -->
+### AI layer (lean, everything through veil)
+
+| | Result |
+|---|---|
+| **RAG** over 12 lending policies | embeddings (BGE-small): **97.6 % hit@3**, MRR 0.927 on 42 paraphrased questions; BM25 76.2 %; hybrid 88.1 % (fusion hurt on paraphrases). Questions masked before the LLM |
+| **Extraction**: letters → typed records | rules baseline 36 % full records (dates 58 %); **0 / 50 leaks** of names or loan numbers; Claude scored once a key is set |
+| **MCP server** | agents (Claude Desktop / Code) query loans and search policies through veil; the agent writes the SQL, veil guards it |
+
+[Details](docs/ai.md)
+
+<!-- Next: Claude scores with an API key, serve (API + UI), cloud -->
 
 ## 4. Demo
 
@@ -153,6 +163,7 @@ the decision, the alternatives, and what it costs us.
 | [0007](docs/adr/0007-own-loaders-instead-of-airbyte.md) | Hand-written loaders instead of Airbyte (build vs buy) |
 | [0008](docs/adr/0008-dbt-on-trino-for-silver-and-gold.md) | dbt on Trino builds silver and gold (not polars, not Spark) |
 | [0009](docs/adr/0009-loansynth-training-data-and-sdv.md) | loansynth trains on a separate, larger simulation; SDV in an optional dependency group |
+| [0010](docs/adr/0010-lean-ai-layer.md) | Lean AI layer: in-memory vectors, BGE-small, MCP for agent access, offline stand-ins |
 
 The lending database's tables and rules: [docs/data-model.md](docs/data-model.md).
 How the fake lender behaves day to day: [docs/simulator.md](docs/simulator.md).

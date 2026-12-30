@@ -138,6 +138,22 @@ veil-sql-eval: ## veil code-not-data: useful questions exact, leak attempts refu
 veil-ask: ## veil code-not-data: ask a question; Claude writes SQL from schema + fake rows (needs ANTHROPIC_API_KEY; q="...")
 	uv run --group privacy $(ENV_FILE) python -m privacy.veil.code_not_data "$(q)"
 
+# ---------- AI layer ----------
+
+AI_GROUPS := --group privacy --group ai
+
+rag-eval: ## RAG: score BM25 vs embeddings vs hybrid on 42 labelled policy questions
+	uv run $(AI_GROUPS) python -m ai.rag.evaluate
+
+rag-ask: ## RAG: answer a policy question through veil (Claude if ANTHROPIC_API_KEY, else extractive; q="...")
+	uv run $(AI_GROUPS) $(ENV_FILE) python -m ai.rag.answer "$(q)"
+
+extract-eval: ## Extraction: 50 letters -> typed records through veil (rules baseline; Claude if ANTHROPIC_API_KEY)
+	uv run $(AI_GROUPS) $(ENV_FILE) python -m ai.extract.evaluate
+
+mcp: ## veil MCP server on stdio: agents query loans without seeing rows (claude mcp add veil -- make -C <repo> -s mcp)
+	@uv run --quiet $(AI_GROUPS) python -m ai.mcp_server
+
 # ---------- Ingestion ----------
 
 ingest-fred: env ## Download FRED interest rates into the landing zone (needs rustfs + FRED_API_KEY)
